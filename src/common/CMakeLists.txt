@@ -8,6 +8,11 @@ add_library(common STATIC
         database/postgresql/PostgreSqlConnection.cpp
         database/postgresql/PostgreSqlResult.cpp
         database/postgresql/PostgreSqlStatement.cpp
+
+        database/mssql/MsSqlConnection.cpp
+        database/mssql/MsSqlResult.cpp
+        database/mssql/MsSqlSession.cpp
+        database/mssql/MsSqlStatement.cpp
 )
 
 # --- MariaDB Connector/C: динамическая сборка ---

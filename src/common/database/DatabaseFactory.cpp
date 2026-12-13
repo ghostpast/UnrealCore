@@ -6,6 +6,7 @@
 #include "DatabaseFactory.h"
 
 #include "mariadb/MariaDbConnection.h"
+#include "mssql/MsSqlConnection.h"
 #include "postgresql/PostgreSqlConnection.h"
 
 namespace UnrealCore::Database
@@ -19,6 +20,9 @@ namespace UnrealCore::Database
 
         case DatabaseType::PostgreSQL:
             return std::make_unique<PostgreSqlConnection>();
+
+        case DatabaseType::MSSQL:
+            return std::make_unique<MsSqlConnection>();
         }
 
         return nullptr;

@@ -13,8 +13,8 @@ namespace UnrealCore::Database
     enum class DatabaseType
     {
         MariaDB,
-        PostgreSQL
-        // В будущем: SQLite, MSSQL и т.д.
+        PostgreSQL,
+        MSSQL
     };
 
     struct DatabaseConfig
