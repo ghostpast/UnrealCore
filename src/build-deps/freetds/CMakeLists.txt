@@ -4,6 +4,14 @@ set(FREETDS_SRC_DIR "${CMAKE_SOURCE_DIR}/src/deps/freetds")
 set(FREETDS_PREFIX  "${CMAKE_CURRENT_BINARY_DIR}/ep")
 set(FREETDS_INSTALL "${CMAKE_CURRENT_BINARY_DIR}/install")
 
+# FreeTDS собирается внешним проектом с уровнем предупреждений /W3.
+# В коде библиотеки есть сужения длин, сокетов и сравнения signed/unsigned,
+# из-за них MSVC на /W3 выдаёт C4267, C4244 и C4018. Гасим только их.
+if(MSVC)
+    set(_freetds_c_flags "${CMAKE_C_FLAGS} /W3 /wd4244 /wd4018 /wd4267")
+    list(APPEND _freetds_extra_args "-DCMAKE_C_FLAGS=${_freetds_c_flags}")
+endif()
+
 if(NOT EXISTS "${FREETDS_SRC_DIR}/configure.ac")
     message(FATAL_ERROR
             "FreeTDS submodule не инициализирован: git submodule update --init --recursive")
@@ -73,6 +81,7 @@ ExternalProject_Add(freetds_ep
         -DCMAKE_MSVC_RUNTIME_LIBRARY=${CMAKE_MSVC_RUNTIME_LIBRARY}
         -DCMAKE_POSITION_INDEPENDENT_CODE=ON
         -DCMAKE_POLICY_VERSION_MINIMUM=3.5
+        ${_freetds_extra_args}
         -DPERL_EXECUTABLE=${FREETDS_PERL}
         -DGPERF=${FREETDS_GPERF}
         -DWITH_OPENSSL=OFF          # включить после добавления OpenSSL
