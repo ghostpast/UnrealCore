@@ -42,17 +42,11 @@ add_subdirectory(${CMAKE_SOURCE_DIR}/src/deps/mariadb-connector-c
 target_include_directories(common PUBLIC
         ${CMAKE_BINARY_DIR}/src/common
         ${CMAKE_CURRENT_SOURCE_DIR}
-        ${CMAKE_SOURCE_DIR}/src/deps/asio/include
         ${CMAKE_SOURCE_DIR}/src/deps/mariadb-connector-c/include
         ${CMAKE_BINARY_DIR}/src/deps/mariadb-connector-c/include
 )
 
-target_compile_definitions(common PUBLIC
-        ASIO_STANDALONE
-        ASIO_NO_DEPRECATED
-)
-
-target_link_libraries(common PUBLIC libmariadb libpq freetds_ct)
+target_link_libraries(common PUBLIC libmariadb libpq freetds_ct asio)
 add_dependencies(common freetds_ep)
 
 if(WIN32)

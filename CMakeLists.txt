@@ -70,6 +70,7 @@ configure_file(
 
 add_subdirectory(src/build-deps/libpq)
 add_subdirectory(src/build-deps/freetds)
+add_subdirectory(src/build-deps/asio)
 add_subdirectory(src/common)
 add_subdirectory(src/authserver)
 add_subdirectory(src/worldserver)
