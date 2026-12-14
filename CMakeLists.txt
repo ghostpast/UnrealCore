@@ -62,7 +62,7 @@ endif()
 string(TIMESTAMP REVISION_TIME "%Y-%m-%d %H:%M:%S")
 
 configure_file(
-        ${CMAKE_SOURCE_DIR}/src/common/revision.h.in
+        ${CMAKE_SOURCE_DIR}/src/common/revision/revision.h.in
         ${CMAKE_BINARY_DIR}/src/common/revision.h
         @ONLY
 )
