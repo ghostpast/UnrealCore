@@ -21,11 +21,31 @@ set(WITH_MYSQLCOMPAT OFF CACHE BOOL "" FORCE)
 set(WITH_CURL OFF CACHE BOOL "" FORCE)
 set(WITH_ICONV OFF CACHE BOOL "" FORCE)
 set(WITH_DOCS OFF CACHE BOOL "" FORCE)
-if(WIN32)
-    set(WITH_SSL "SCHANNEL" CACHE STRING "" FORCE)
-else()
-    set(WITH_SSL "OPENSSL" CACHE STRING "" FORCE)
+
+# --- OpenSSL (src/build-deps/openssl) ---
+# Пути и версия заданы в src/build-deps/openssl/CMakeLists.txt.
+if(NOT OPENSSL_INSTALL_DIR)
+    message(FATAL_ERROR "OpenSSL: не задан OPENSSL_INSTALL_DIR (проверьте add_subdirectory(src/build-deps/openssl))")
 endif()
+set(OPENSSL_FOUND TRUE)
+set(OPENSSL_INCLUDE_DIR "${OPENSSL_INSTALL_DIR}/include")
+set(OPENSSL_INCLUDE_DIRS "${OPENSSL_INCLUDE_DIR}")
+if(WIN32)
+    set(OPENSSL_SSL_LIBRARY    "${OPENSSL_INSTALL_DIR}/lib/libssl.lib")
+    set(OPENSSL_CRYPTO_LIBRARY "${OPENSSL_INSTALL_DIR}/lib/libcrypto.lib")
+else()
+    set(OPENSSL_SSL_LIBRARY    "${OPENSSL_INSTALL_DIR}/lib/libssl.so.${OPENSSL_VERSION_MAJOR}")
+    set(OPENSSL_CRYPTO_LIBRARY "${OPENSSL_INSTALL_DIR}/lib/libcrypto.so.${OPENSSL_VERSION_MAJOR}")
+endif()
+set(OPENSSL_LIBRARIES "${OPENSSL_SSL_LIBRARY}" "${OPENSSL_CRYPTO_LIBRARY}")
+# Заголовки появятся после сборки openssl_ep, но сами файлы в поставке есть.
+set(HAVE_evp_pkey 1)
+if(WIN32)
+    set(HAVE_OPENSSL_APPLINK_C 1)
+endif()
+
+# MariaDB Connector/C собирается с OpenSSL на всех платформах.
+set(WITH_SSL "OPENSSL" CACHE STRING "" FORCE)
 set(CLIENT_PLUGIN_DIALOG OFF CACHE STRING "" FORCE)
 set(CLIENT_PLUGIN_AUTH_GSSAPI_CLIENT OFF CACHE STRING "" FORCE)
 set(CLIENT_PLUGIN_CLEARTEXT OFF CACHE STRING "" FORCE)
@@ -39,6 +59,12 @@ add_subdirectory(${CMAKE_SOURCE_DIR}/src/deps/mariadb-connector-c
         ${CMAKE_BINARY_DIR}/src/deps/mariadb-connector-c
         EXCLUDE_FROM_ALL)
 
+# libmariadb компилируется уже с заголовками OpenSSL, поэтому ждём его установки.
+add_dependencies(libmariadb openssl_ep)
+if(TARGET mariadb_obj)
+    add_dependencies(mariadb_obj openssl_ep)
+endif()
+
 target_include_directories(common PUBLIC
         ${CMAKE_BINARY_DIR}/src/common
         ${CMAKE_CURRENT_SOURCE_DIR}
@@ -46,8 +72,8 @@ target_include_directories(common PUBLIC
         ${CMAKE_BINARY_DIR}/src/deps/mariadb-connector-c/include
 )
 
-target_link_libraries(common PUBLIC libmariadb libpq freetds_ct asio)
-add_dependencies(common freetds_ep)
+target_link_libraries(common PUBLIC libmariadb libpq freetds_ct asio openssl::ssl openssl::crypto)
+add_dependencies(common freetds_ep openssl_ep)
 
 if(WIN32)
     target_link_libraries(common PUBLIC ws2_32 wsock32)

@@ -4,6 +4,15 @@ set(FREETDS_SRC_DIR "${CMAKE_SOURCE_DIR}/src/deps/freetds")
 set(FREETDS_PREFIX  "${CMAKE_CURRENT_BINARY_DIR}/ep")
 set(FREETDS_INSTALL "${CMAKE_CURRENT_BINARY_DIR}/install")
 
+# OpenSSL из src/build-deps/openssl.
+if(WIN32)
+    set(_freetds_openssl_ssl    "${OPENSSL_INSTALL_DIR}/lib/libssl.lib")
+    set(_freetds_openssl_crypto "${OPENSSL_INSTALL_DIR}/lib/libcrypto.lib")
+else()
+    set(_freetds_openssl_ssl    "${OPENSSL_INSTALL_DIR}/lib/libssl.so.${OPENSSL_VERSION_MAJOR}")
+    set(_freetds_openssl_crypto "${OPENSSL_INSTALL_DIR}/lib/libcrypto.so.${OPENSSL_VERSION_MAJOR}")
+endif()
+
 # FreeTDS собирается внешним проектом с уровнем предупреждений /W3.
 # В коде библиотеки есть сужения длин, сокетов и сравнения signed/unsigned,
 # из-за них MSVC на /W3 выдаёт C4267, C4244 и C4018. Гасим только их.
@@ -84,7 +93,11 @@ ExternalProject_Add(freetds_ep
         ${_freetds_extra_args}
         -DPERL_EXECUTABLE=${FREETDS_PERL}
         -DGPERF=${FREETDS_GPERF}
-        -DWITH_OPENSSL=OFF          # включить после добавления OpenSSL
+        -DWITH_OPENSSL=ON
+        -DOPENSSL_ROOT_DIR=${OPENSSL_INSTALL_DIR}
+        -DOPENSSL_INCLUDE_DIR=${OPENSSL_INSTALL_DIR}/include
+        -DOPENSSL_SSL_LIBRARY=${_freetds_openssl_ssl}
+        -DOPENSSL_CRYPTO_LIBRARY=${_freetds_openssl_crypto}
         -DENABLE_ODBC_WIDE=OFF
         -DENABLE_ODBC_MARS=OFF
         -DENABLE_KRB5=OFF
@@ -96,6 +109,9 @@ ExternalProject_Add(freetds_ep
         LOG_CONFIGURE     OFF
         LOG_BUILD         OFF
 )
+
+# FreeTDS конфигурируется и собирается после установки OpenSSL.
+add_dependencies(freetds_ep openssl_ep)
 
 ExternalProject_Get_Property(freetds_ep BINARY_DIR)
 

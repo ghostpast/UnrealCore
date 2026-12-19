@@ -24,11 +24,27 @@ file(STRINGS "${OPENSSL_SRC_DIR}/VERSION.dat" _ossl_ver_lines)
 foreach(_line IN LISTS _ossl_ver_lines)
     if(_line MATCHES "^MAJOR=([0-9]+)")
         set(OPENSSL_VERSION_MAJOR ${CMAKE_MATCH_1})
+    elseif(_line MATCHES "^MINOR=([0-9]+)")
+        set(OPENSSL_VERSION_MINOR ${CMAKE_MATCH_1})
+    elseif(_line MATCHES "^PATCH=([0-9]+)")
+        set(OPENSSL_VERSION_PATCH ${CMAKE_MATCH_1})
     endif()
 endforeach()
 if(NOT DEFINED OPENSSL_VERSION_MAJOR)
     message(FATAL_ERROR "OpenSSL: не удалось прочитать MAJOR из VERSION.dat")
 endif()
+if(NOT DEFINED OPENSSL_VERSION_MINOR)
+    set(OPENSSL_VERSION_MINOR 0)
+endif()
+if(NOT DEFINED OPENSSL_VERSION_PATCH)
+    set(OPENSSL_VERSION_PATCH 0)
+endif()
+
+# Пути и версия для соседних модулей (libpq, FreeTDS) и src/common.
+set(OPENSSL_INSTALL_DIR "${OPENSSL_INSTALL}" CACHE INTERNAL "OpenSSL: каталог установки")
+set(OPENSSL_VERSION_MAJOR "${OPENSSL_VERSION_MAJOR}" CACHE INTERNAL "OpenSSL: мажорная версия")
+set(OPENSSL_VERSION "${OPENSSL_VERSION_MAJOR}.${OPENSSL_VERSION_MINOR}.${OPENSSL_VERSION_PATCH}"
+        CACHE INTERNAL "OpenSSL: полная версия")
 
 # ---- Perl ----
 # Нужен для `perl Configure`. Под Windows OpenSSL требует нативный Perl

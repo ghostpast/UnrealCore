@@ -65,9 +65,12 @@
 #cmakedefine HAVE_VISIBILITY_ATTRIBUTE 1
 #cmakedefine PG_PRINTF_ATTRIBUTE @PG_PRINTF_ATTRIBUTE@
 
-/* ---- сборка libpq: без SSL/GSS/LDAP/NLS/ICU ---- */
-/* #undef USE_OPENSSL */
-/* #undef USE_SSL */
+/* ---- сборка libpq: OpenSSL (TLS), без GSS/LDAP/NLS/ICU ---- */
+#define USE_OPENSSL 1
+/* USE_SSL определяется в pg_config_manual.h при наличии USE_OPENSSL */
+#define HAVE_SSL_CTX_SET_CERT_CB 1
+#define HAVE_SSL_CTX_SET_KEYLOG_CALLBACK 1
+#define HAVE_X509_GET_SIGNATURE_INFO 1
 /* #undef ENABLE_GSS */
 /* #undef USE_LDAP */
 /* #undef ENABLE_NLS */

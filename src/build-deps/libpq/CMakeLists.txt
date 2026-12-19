@@ -35,6 +35,7 @@ configure_file(config/pg_config_paths.h.in ${GEN_DIR}/pg_config_paths.h)
 set(LIBPQ_SRC
         fe-auth.c fe-auth-scram.c fe-auth-oauth.c fe-cancel.c fe-connect.c
         fe-exec.c fe-lobj.c fe-misc.c fe-print.c fe-protocol3.c fe-secure.c
+        fe-secure-common.c fe-secure-openssl.c
         fe-trace.c legacy-pqsignal.c libpq-events.c pqexpbuffer.c)
 if(WIN32)
     list(APPEND LIBPQ_SRC pthread-win32.c win32.c)
@@ -47,6 +48,12 @@ set(PGPORT_SRC
         snprintf.c strerror.c strlcpy.c strlcat.c inet_net_ntop.c
         chklocale.c pg_bitutils.c
         explicit_bzero.c timingsafe_bcmp.c win32gettimeofday.c strsep.c)
+
+# inet_aton нужен fe-secure-common.c/fe-secure-openssl.c; в Windows его нет
+# (HAVE_INET_ATON не определён), поэтому берём реализацию из src/port.
+if(NOT HAVE_INET_ATON)
+    list(APPEND PGPORT_SRC inet_aton.c)
+endif()
 
 if(WIN32)
     list(APPEND PGPORT_SRC
@@ -97,6 +104,11 @@ target_include_directories(pq
         $<BUILD_INTERFACE:${PG_SRC}/interfaces/libpq>)
 
 target_compile_definitions(pq PRIVATE FRONTEND SO_MAJOR_VERSION=5)
+
+# OpenSSL импортируется из src/build-deps/openssl (openssl::ssl, openssl::crypto).
+target_link_libraries(pq PRIVATE openssl::ssl openssl::crypto)
+add_dependencies(pq openssl_ep)
+
 set_target_properties(pq PROPERTIES
         C_STANDARD 11 OUTPUT_NAME $<IF:$<BOOL:${WIN32}>,libpq,pq>
         VERSION 5.19 SOVERSION 5 POSITION_INDEPENDENT_CODE ON)

@@ -35,7 +35,15 @@ namespace UnrealCore::Database
         std::string GetLastError() const override;
 
     private:
+        static bool SetBoolOption(MYSQL* handle, mysql_option option, bool value);
+        static bool SetStringOption(MYSQL* handle, mysql_option option, const std::string& value);
+        static bool ApplySslOptions(MYSQL* handle, const SslConfig& ssl);
+
+        // Закрывает дескриптор после неудачного Connect и запоминает причину.
+        bool FailConnect(std::string error);
+
         MYSQL* m_handle;
         bool m_connected;
+        std::string m_lastError;
     };
 }

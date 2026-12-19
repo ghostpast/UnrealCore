@@ -8,8 +8,59 @@
 #include "MariaDbResult.h"
 #include "MariaDbStatement.h"
 
+#include <utility>
+
 namespace UnrealCore::Database
 {
+    bool MariaDbConnection::SetBoolOption(MYSQL* handle, mysql_option option, bool value)
+    {
+        const my_bool flag = value ? 1 : 0;
+        return mysql_optionsv(handle, option, &flag) == 0;
+    }
+
+    bool MariaDbConnection::SetStringOption(MYSQL* handle, mysql_option option, const std::string& value)
+    {
+        if (value.empty())
+            return true;
+
+        return mysql_optionsv(handle, option, value.c_str()) == 0;
+    }
+
+    bool MariaDbConnection::ApplySslOptions(MYSQL* handle, const SslConfig& ssl)
+    {
+        // Prefer/Require: TLS включён, а при недоступности его на сервере
+        // коннектор продолжает без шифрования (как sslmode=prefer в libpq).
+        // Disable: TLS выключен. Проверка сертификата — только VerifyCA/VerifyFull.
+        if (!SetBoolOption(handle, MYSQL_OPT_SSL_ENFORCE, ssl.UsesTls())
+            || !SetBoolOption(handle, MYSQL_OPT_SSL_VERIFY_SERVER_CERT, ssl.VerifiesServer()))
+        {
+            return false;
+        }
+
+        if (!ssl.UsesTls())
+            return true;
+
+        return SetStringOption(handle, MYSQL_OPT_SSL_CA, ssl.caFile)
+            && SetStringOption(handle, MYSQL_OPT_SSL_CAPATH, ssl.caPath)
+            && SetStringOption(handle, MYSQL_OPT_SSL_CERT, ssl.certFile)
+            && SetStringOption(handle, MYSQL_OPT_SSL_KEY, ssl.keyFile)
+            && SetStringOption(handle, MYSQL_OPT_SSL_CIPHER, ssl.cipher)
+            && SetStringOption(handle, MYSQL_OPT_SSL_CRL, ssl.crlFile);
+    }
+
+    bool MariaDbConnection::FailConnect(std::string error)
+    {
+        if (m_handle != nullptr)
+        {
+            mysql_close(m_handle);
+            m_handle = nullptr;
+        }
+
+        m_connected = false;
+        m_lastError = std::move(error);
+        return false;
+    }
+
     MariaDbConnection::MariaDbConnection()
         : m_handle(nullptr)
         , m_connected(false)
@@ -23,19 +74,21 @@ namespace UnrealCore::Database
 
     bool MariaDbConnection::Connect(const DatabaseConfig& config)
     {
-        if (m_connected)
-        {
-            Disconnect();
-        }
+        Disconnect();
+        m_lastError.clear();
 
         m_handle = mysql_init(nullptr);
         if (m_handle == nullptr)
         {
-            return false;
+            return FailConnect("MariaDbConnection: не удалось выделить дескриптор соединения");
         }
 
         const unsigned int timeout = config.connectTimeoutSeconds;
-        mysql_options(m_handle, MYSQL_OPT_CONNECT_TIMEOUT, &timeout);
+        if (mysql_options(m_handle, MYSQL_OPT_CONNECT_TIMEOUT, &timeout) != 0
+            || !ApplySslOptions(m_handle, config.ssl))
+        {
+            return FailConnect("MariaDbConnection: не удалось задать параметры подключения");
+        }
 
         MYSQL* result = mysql_real_connect(
             m_handle,
@@ -49,10 +102,15 @@ namespace UnrealCore::Database
 
         if (result == nullptr)
         {
-            mysql_close(m_handle);
-            m_handle = nullptr;
-            m_connected = false;
-            return false;
+            return FailConnect(mysql_error(m_handle));
+        }
+
+        // Без проверки сертификата коннектор молча откатывается на открытое
+        // соединение, если сервер не поддерживает TLS, — для обязательного TLS
+        // проверяем результат сами.
+        if (config.ssl.RequiresTls() && mysql_get_ssl_cipher(m_handle) == nullptr)
+        {
+            return FailConnect("MariaDbConnection: сервер не поддерживает TLS-соединение");
         }
 
         m_connected = true;
@@ -68,6 +126,7 @@ namespace UnrealCore::Database
         }
 
         m_connected = false;
+        m_lastError.clear();
     }
 
     bool MariaDbConnection::IsConnected() const
@@ -166,6 +225,11 @@ namespace UnrealCore::Database
 
     std::string MariaDbConnection::GetLastError() const
     {
+        if (!m_lastError.empty())
+        {
+            return m_lastError;
+        }
+
         if (m_handle == nullptr)
         {
             return "Нет соединения";

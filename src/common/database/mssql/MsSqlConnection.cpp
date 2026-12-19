@@ -22,6 +22,16 @@ namespace UnrealCore::Database
     {
         Disconnect();
 
+        // CT-Library не принимает TLS-параметры через API: шифрование задаётся
+        // в freetds.conf. Чтобы не создать ложное ощущение защиты, режимы,
+        // которые мы не можем гарантировать, отклоняем явно.
+        if (config.ssl.mode != SslMode::Prefer)
+        {
+            _lastError = "MsSqlConnection: режим TLS задаётся в freetds.conf; "
+                         "для MSSQL допустим только SslMode::Prefer";
+            return false;
+        }
+
         auto session = std::make_shared<MsSqlSession>();
         if (!session->Open(config))
         {

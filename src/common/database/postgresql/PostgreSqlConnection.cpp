@@ -14,6 +14,23 @@
 
 namespace UnrealCore::Database
 {
+    namespace
+    {
+        const char* ToLibpqSslMode(SslMode mode) noexcept
+        {
+            switch (mode)
+            {
+            case SslMode::Disable:    return "disable";
+            case SslMode::Prefer:     return "prefer";
+            case SslMode::Require:    return "require";
+            case SslMode::VerifyCA:   return "verify-ca";
+            case SslMode::VerifyFull: return "verify-full";
+            }
+
+            return "prefer";
+        }
+    }
+
     PostgreSqlConnection::~PostgreSqlConnection()
     {
         Disconnect();
@@ -62,6 +79,12 @@ namespace UnrealCore::Database
 
         if (config.connectTimeoutSeconds > 0)
             append("connect_timeout", std::to_string(config.connectTimeoutSeconds));
+
+        append("sslmode", std::string{ToLibpqSslMode(config.ssl.mode)});
+        append("sslrootcert", config.ssl.caFile);
+        append("sslcert", config.ssl.certFile);
+        append("sslkey", config.ssl.keyFile);
+        append("sslcrl", config.ssl.crlFile);
 
         if (!result.empty())
             result.push_back(' ');
