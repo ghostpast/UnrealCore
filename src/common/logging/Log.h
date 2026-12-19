@@ -14,6 +14,7 @@
 #include <fmt/format.h>
 
 #include <chrono>
+#include <cstdint>
 #include <memory>
 #include <source_location>
 #include <string>
@@ -23,6 +24,10 @@
 
 namespace UnrealCore::Logging
 {
+    // Возвращает системный идентификатор текущего потока (TID ОС):
+    // Windows — GetCurrentThreadId, Linux — gettid.
+    [[nodiscard]] std::uint64_t CurrentThreadId() noexcept;
+
     // Глобальная точка входа в систему логирования (статический фасад).
     // Всё состояние хранится в едином LogState; методы фасада потокобезопасны.
     //
@@ -85,6 +90,7 @@ namespace UnrealCore::Logging
             message.category = std::string(category);
             message.time = std::chrono::system_clock::now();
             message.threadId = std::this_thread::get_id();
+            message.nativeThreadId = CurrentThreadId();
             message.location = location;
             message.text = fmt::format(format, std::forward<Args>(args)...);
             WriteMessage(std::move(message));

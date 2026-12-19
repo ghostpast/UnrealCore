@@ -43,10 +43,11 @@ namespace UnrealCore::Logging
 
     ConsoleAppender::ConsoleAppender(ConsoleAppenderConfig config)
         : m_config(std::move(config)),
-          // Цвета имеет смысл включать только при выводе в настоящий терминал.
-          m_useColors(m_config.useColors && (IsTerminal(stdout) || IsTerminal(stderr)))
+          // Цвета включаем отдельно для каждого потока, только если он является терминалом.
+          m_stdoutColors(m_config.useColors && IsTerminal(stdout)),
+          m_stderrColors(m_config.useColors && IsTerminal(stderr))
     {
-        if (m_useColors)
+        if (m_stdoutColors || m_stderrColors)
             EnableVirtualTerminal();
     }
 
@@ -83,20 +84,28 @@ namespace UnrealCore::Logging
 #endif
     }
 
+    std::string ConsoleAppender::LastError() const
+    {
+        std::scoped_lock lock(m_mutex);
+        return m_lastError;
+    }
+
     void ConsoleAppender::Write(const LogMessage& message)
     {
         if (message.level < m_config.minLevel)
             return;
 
-        const std::string line = LogFormatter::Format(message, m_config.format);
+        const std::string_view line = LogFormatter::FormatCached(message, m_config.format);
 
         // Ошибки по умолчанию идут в stderr, остальные сообщения — в stdout.
         std::FILE* stream = stdout;
         if (m_config.useStderrForErrors && message.level >= LogLevel::Error)
             stream = stderr;
 
+        const bool useColors = (stream == stdout) ? m_stdoutColors : m_stderrColors;
+
         std::string output;
-        if (m_useColors)
+        if (useColors)
         {
             output = fmt::format(StyleForLevel(message.level), "{}\n", line);
         }
@@ -108,15 +117,32 @@ namespace UnrealCore::Logging
         // Пишем одной операцией под мьютексом, чтобы строки разных потоков
         // не перемешивались между собой.
         std::scoped_lock lock(m_mutex);
-        std::fwrite(output.data(), 1, output.size(), stream);
-        if (message.level >= LogLevel::Error)
-            std::fflush(stream);
+        const std::size_t written = std::fwrite(output.data(), 1, output.size(), stream);
+        if (written != output.size())
+        {
+            m_lastError = "ошибка записи в консоль";
+            std::clearerr(stream);
+        }
+
+        if (message.level >= LogLevel::Error && std::fflush(stream) != 0)
+        {
+            m_lastError = "ошибка сброса буфера консоли";
+            std::clearerr(stream);
+        }
     }
 
     void ConsoleAppender::Flush()
     {
         std::scoped_lock lock(m_mutex);
-        std::fflush(stdout);
-        std::fflush(stderr);
+        if (std::fflush(stdout) != 0)
+        {
+            m_lastError = "ошибка сброса буфера stdout";
+            std::clearerr(stdout);
+        }
+        if (std::fflush(stderr) != 0)
+        {
+            m_lastError = "ошибка сброса буфера stderr";
+            std::clearerr(stderr);
+        }
     }
 }

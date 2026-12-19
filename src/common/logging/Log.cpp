@@ -16,6 +16,7 @@
 #include <condition_variable>
 #include <cstdint>
 #include <deque>
+#include <exception>
 #include <functional>
 #include <memory>
 #include <mutex>
@@ -26,6 +27,13 @@
 #include <unordered_map>
 #include <utility>
 #include <vector>
+
+#ifdef _WIN32
+#include <windows.h>
+#elif defined(__linux__)
+#include <sys/syscall.h>
+#include <unistd.h>
+#endif
 
 namespace UnrealCore::Logging
 {
@@ -49,6 +57,9 @@ namespace UnrealCore::Logging
 
             [[nodiscard]] std::size_t operator()(const char* value) const noexcept
             {
+                if (value == nullptr)
+                    return 0;
+
                 return std::hash<std::string_view>{}(value);
             }
         };
@@ -79,7 +90,7 @@ namespace UnrealCore::Logging
             // Предыдущая конфигурация предварительно останавливается.
             bool Init(const LogConfig& config)
             {
-                std::scoped_lock lock(m_lifecycleMutex);
+                std::unique_lock<std::shared_mutex> lock(m_lifecycleMutex);
                 ShutdownInternal();
                 return ApplyConfig(config);
             }
@@ -87,7 +98,7 @@ namespace UnrealCore::Logging
             // Останавливает воркер и освобождает приёмники.
             void Shutdown()
             {
-                std::scoped_lock lock(m_lifecycleMutex);
+                std::unique_lock<std::shared_mutex> lock(m_lifecycleMutex);
                 ShutdownInternal();
             }
 
@@ -95,7 +106,7 @@ namespace UnrealCore::Logging
             // пока воркер обработает все сообщения до этой метки.
             void Flush()
             {
-                std::scoped_lock lifecycleLock(m_lifecycleMutex);
+                std::unique_lock<std::shared_mutex> lifecycleLock(m_lifecycleMutex);
                 if (m_async.load(std::memory_order_acquire) && m_worker.joinable())
                 {
                     std::unique_lock lock(m_queueMutex);
@@ -171,8 +182,12 @@ namespace UnrealCore::Logging
 
             // В асинхронном режиме сообщение попадает в очередь и будит воркер.
             // В синхронном — сразу передаётся приёмникам в вызывающем потоке.
+            // shared_lock не даёт Shutdown/Init дренировать очередь или очищать
+            // приёмники, пока запись выполняется.
             void Write(LogMessage message)
             {
+                std::shared_lock<std::shared_mutex> lifecycleLock(m_lifecycleMutex);
+
                 if (m_async.load(std::memory_order_acquire))
                 {
                     {
@@ -342,12 +357,17 @@ namespace UnrealCore::Logging
 
                     if (m_flushPending)
                     {
-                        // Запрос Flush: сбрасываем буферы и уведомляем ожидающего.
+                        // Запрос Flush: фиксируем поколение до сброса буферов и
+                        // снимаем флаг текущего запроса. Если во время FlushAppenders
+                        // поступит новый Flush, он снова выставит m_flushPending и
+                        // увеличит поколение — его воркер обработает отдельно.
+                        const std::uint64_t generation = m_flushGeneration;
+                        m_flushPending = false;
                         lock.unlock();
                         FlushAppenders();
                         lock.lock();
-                        m_flushCompleted = m_flushGeneration;
-                        m_flushPending = false;
+                        if (generation > m_flushCompleted)
+                            m_flushCompleted = generation;
                         m_flushCv.notify_all();
                         continue;
                     }
@@ -389,8 +409,9 @@ namespace UnrealCore::Logging
                     appender->Flush();
             }
 
-            // Сериализует Init/Shutdown/Flush.
-            std::mutex m_lifecycleMutex;
+            // Эксклюзивно сериализует Init/Shutdown/Flush и блокирует Write
+            // на время переконфигурации или остановки логгера.
+            std::shared_mutex m_lifecycleMutex;
 
             // Уровни логирования: чтение в IsEnabled идёт под shared_lock,
             // изменение — под unique_lock.
@@ -427,6 +448,18 @@ namespace UnrealCore::Logging
             static LogState state;
             return state;
         }
+    }
+
+    std::uint64_t CurrentThreadId() noexcept
+    {
+#ifdef _WIN32
+        return static_cast<std::uint64_t>(::GetCurrentThreadId());
+#elif defined(__linux__)
+        return static_cast<std::uint64_t>(::syscall(SYS_gettid));
+#else
+        return static_cast<std::uint64_t>(
+            std::hash<std::thread::id>{}(std::this_thread::get_id()));
+#endif
     }
 
     // Публичные методы фасада делегируют вызовы единому LogState.
@@ -491,8 +524,31 @@ namespace UnrealCore::Logging
         message.category = std::string(category);
         message.time = std::chrono::system_clock::now();
         message.threadId = std::this_thread::get_id();
+        message.nativeThreadId = CurrentThreadId();
         message.location = location;
-        message.text = fmt::vformat(format, args);
+
+        try
+        {
+            message.text = fmt::vformat(format, args);
+        }
+        catch (const fmt::format_error& error)
+        {
+            // Ошибка в строке формата не должна ронять приложение.
+            message.text = "[ошибка формата журнала: ";
+            message.text += error.what();
+            message.text += "]";
+        }
+        catch (const std::exception& error)
+        {
+            message.text = "[ошибка форматирования журнала: ";
+            message.text += error.what();
+            message.text += "]";
+        }
+        catch (...)
+        {
+            message.text = "[ошибка форматирования журнала: неизвестное исключение]";
+        }
+
         WriteMessage(std::move(message));
     }
 

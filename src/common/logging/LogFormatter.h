@@ -8,7 +8,9 @@
 #include "logging/LogMessage.h"
 
 #include <chrono>
+#include <cstdint>
 #include <string>
+#include <string_view>
 
 namespace UnrealCore::Logging
 {
@@ -21,6 +23,18 @@ namespace UnrealCore::Logging
         bool includeCategory = true;         // выводить категорию
         bool includeThreadId = false;        // выводить идентификатор потока
         bool includeSourceLocation = false;  // выводить файл и строку вызова
+
+        // Битовая маска опций для кэша отформатированных строк.
+        [[nodiscard]] constexpr std::uint16_t Key() const noexcept
+        {
+            return static_cast<std::uint16_t>(
+                (includeTimestamp ? 1u : 0u) |
+                (includeMilliseconds ? 2u : 0u) |
+                (includeLevel ? 4u : 0u) |
+                (includeCategory ? 8u : 0u) |
+                (includeThreadId ? 16u : 0u) |
+                (includeSourceLocation ? 32u : 0u));
+        }
     };
 
     // Преобразует сообщение в строку вида:
@@ -33,9 +47,15 @@ namespace UnrealCore::Logging
     public:
         LogFormatter() = delete;
 
-        // Собирает полную строку журнала по настройкам options.
+        // Собирает полную строку журнала по настройкам options без кэширования.
         [[nodiscard]] static std::string Format(const LogMessage& message,
                                                 const LogFormatOptions& options = {});
+
+        // Возвращает отформатированную строку, переиспользуя кэш в LogMessage
+        // при совпадении настроек. Возвращённый string_view действителен,
+        // пока живёт message и пока не запрошен формат с другими опциями.
+        [[nodiscard]] static std::string_view FormatCached(const LogMessage& message,
+                                                           const LogFormatOptions& options);
 
         // Форматирует время в локальном часовом поясе:
         // YYYY-MM-DD HH:MM:SS[.mmm].

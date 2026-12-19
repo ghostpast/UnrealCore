@@ -30,12 +30,16 @@ namespace UnrealCore::Logging
 
     // Разбор имени уровня без учёта регистра (trace/debug/info/warn/error/fatal).
     // Дополнительно принимается синоним warning для Warn.
+    // Функция работает только со статической таблицей ASCII-имён и не бросает исключений.
     [[nodiscard]] std::optional<LogLevel> ParseLogLevel(std::string_view text) noexcept;
 
     // Проверяет, что значение относится к известным уровням
     // (защита от некорректного приведения целого числа к LogLevel).
+    // Определена в заголовке, чтобы оставаться constexpr; используется в ToString.
     [[nodiscard]] constexpr bool IsValidLogLevel(LogLevel level) noexcept
     {
-        return std::to_underlying(level) <= std::to_underlying(LogLevel::Fatal);
+        const auto value = std::to_underlying(level);
+        return value >= std::to_underlying(LogLevel::Trace)
+            && value <= std::to_underlying(LogLevel::Fatal);
     }
 }

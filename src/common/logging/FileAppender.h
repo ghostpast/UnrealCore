@@ -51,8 +51,8 @@ namespace UnrealCore::Logging
         // Возвращает true, если файл журнала успешно открыт.
         [[nodiscard]] bool IsOpen() const;
 
-        // Причина последней ошибки открытия/ротации (пустая строка, если ошибок нет).
-        [[nodiscard]] const std::string& LastError() const noexcept { return m_lastError; }
+        // Причина последней ошибки открытия/ротации/записи (пустая строка, если ошибок нет).
+        [[nodiscard]] std::string LastError() const;
 
         // Путь к файлу журнала из конфигурации.
         [[nodiscard]] const std::string& Path() const noexcept { return m_config.path; }

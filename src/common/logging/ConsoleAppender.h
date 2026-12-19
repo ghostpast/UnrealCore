@@ -11,6 +11,7 @@
 
 #include <cstdio>
 #include <mutex>
+#include <string>
 
 namespace UnrealCore::Logging
 {
@@ -25,7 +26,8 @@ namespace UnrealCore::Logging
 
     // Вывод сообщений в консоль с цветовой подсветкой уровня.
     // Реализация ILogAppender; потокобезопасна за счёт внутреннего мьютекса.
-    // Цвета включаются только если stdout или stderr является терминалом.
+    // Цвета определяются отдельно для stdout и stderr: если один из потоков
+    // перенаправлен в файл, ANSI-последовательности в него не попадут.
     class ConsoleAppender final : public ILogAppender
     {
     public:
@@ -41,8 +43,14 @@ namespace UnrealCore::Logging
         // Сбрасывает буферы stdout и stderr.
         void Flush() override;
 
-        // Возвращает true, если цветовой вывод фактически включён.
-        [[nodiscard]] bool ColorsEnabled() const noexcept { return m_useColors; }
+        // Возвращает true, если цветовой вывод включён хотя бы для одного потока.
+        [[nodiscard]] bool ColorsEnabled() const noexcept
+        {
+            return m_stdoutColors || m_stderrColors;
+        }
+
+        // Причина последней ошибки вывода в консоль (пустая строка, если ошибок нет).
+        [[nodiscard]] std::string LastError() const;
 
     private:
         // Проверяет, является ли поток терминалом.
@@ -52,7 +60,9 @@ namespace UnrealCore::Logging
         static void EnableVirtualTerminal() noexcept;
 
         ConsoleAppenderConfig m_config;
-        bool m_useColors{false}; // рассчитанное значение с учётом терминала
-        std::mutex m_mutex;      // защищает запись в stdout/stderr
+        bool m_stdoutColors{false}; // подсветка для stdout
+        bool m_stderrColors{false}; // подсветка для stderr
+        std::string m_lastError;    // причина последней ошибки вывода
+        mutable std::mutex m_mutex; // защищает вывод и m_lastError
     };
 }

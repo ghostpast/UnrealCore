@@ -7,22 +7,31 @@
 
 #include <algorithm>
 #include <array>
-#include <ranges>
+#include <cstddef>
+#include <optional>
+#include <string_view>
 #include <utility>
 
 namespace UnrealCore::Logging
 {
     namespace
     {
-        // Таблица соответствия строковых имён и значений уровней.
-        constexpr std::array<std::pair<std::string_view, LogLevel>, 6> kLevelNames{{
-            {"TRACE", LogLevel::Trace},
-            {"DEBUG", LogLevel::Debug},
-            {"INFO", LogLevel::Info},
-            {"WARN", LogLevel::Warn},
-            {"ERROR", LogLevel::Error},
-            {"FATAL", LogLevel::Fatal}
-        }};
+        // Единый источник имён уровней: индекс массива совпадает со значением LogLevel.
+        // Используется и для вывода имени, и для разбора строки.
+        constexpr std::array<std::string_view, 6> kLevelNames{
+            "TRACE", "DEBUG", "INFO", "WARN", "ERROR", "FATAL"
+        };
+
+        static_assert(
+            static_cast<std::size_t>(std::to_underlying(LogLevel::Fatal)) + 1 == kLevelNames.size(),
+            "kLevelNames должен соответствовать значениям LogLevel");
+
+        static_assert(IsValidLogLevel(LogLevel::Trace), "Trace должен быть допустимым уровнем");
+        static_assert(IsValidLogLevel(LogLevel::Fatal), "Fatal должен быть допустимым уровнем");
+        static_assert(!IsValidLogLevel(static_cast<LogLevel>(-1)),
+                      "Отрицательное значение не должно проходить проверку");
+        static_assert(!IsValidLogLevel(static_cast<LogLevel>(6)),
+                      "Значение выше Fatal не должно проходить проверку");
 
         // Приводит латинскую букву к нижнему регистру.
         constexpr char ToLowerAscii(char symbol) noexcept
@@ -32,7 +41,8 @@ namespace UnrealCore::Logging
                 : symbol;
         }
 
-        // Сравнение строк без учёта регистра (только ASCII-имена уровней).
+        // Сравнение только статических ASCII-имён: предикат не выделяет память
+        // и не бросает исключений, поэтому ParseLogLevel можно объявлять noexcept.
         bool EqualsIgnoreCase(std::string_view lhs, std::string_view rhs) noexcept
         {
             return std::ranges::equal(lhs, rhs, [](char left, char right)
@@ -44,33 +54,27 @@ namespace UnrealCore::Logging
 
     std::string_view ToString(LogLevel level) noexcept
     {
-        switch (level)
-        {
-        case LogLevel::Trace: return "TRACE";
-        case LogLevel::Debug: return "DEBUG";
-        case LogLevel::Info:  return "INFO";
-        case LogLevel::Warn:  return "WARN";
-        case LogLevel::Error: return "ERROR";
-        case LogLevel::Fatal: return "FATAL";
-        }
+        if (!IsValidLogLevel(level))
+            return "UNKNOWN";
 
-        std::unreachable();
+        return kLevelNames[static_cast<std::size_t>(std::to_underlying(level))];
     }
 
+    // Работает только со статической таблицей ASCII-имён, память не выделяет,
+    // поэтому noexcept здесь корректен.
     std::optional<LogLevel> ParseLogLevel(std::string_view text) noexcept
     {
-        // WARNING — распространённый синоним WARN.
+        // WARNING — распространённый синоним WARN; другие синонимы намеренно
+        // не поддерживаются, чтобы не расширять контракт внутреннего логгера.
         if (EqualsIgnoreCase(text, "WARNING"))
             return LogLevel::Warn;
 
-        const auto it = std::ranges::find_if(kLevelNames, [text](const auto& entry)
+        for (std::size_t index = 0; index < kLevelNames.size(); ++index)
         {
-            return EqualsIgnoreCase(text, entry.first);
-        });
+            if (EqualsIgnoreCase(text, kLevelNames[index]))
+                return static_cast<LogLevel>(index);
+        }
 
-        if (it == kLevelNames.end())
-            return std::nullopt;
-
-        return it->second;
+        return std::nullopt;
     }
 }

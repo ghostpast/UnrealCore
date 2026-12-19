@@ -96,7 +96,12 @@ namespace UnrealCore::Logging
 
         if (options.includeThreadId)
         {
-            fmt::format_to(std::back_inserter(result), "[tid:{:x}] ", ThreadIdHash(message.threadId));
+            // Выводим системный TID потока, если он известен (Windows/Linux).
+            // Для вручную созданных сообщений без TID используем хэш std::thread::id.
+            if (message.nativeThreadId != 0)
+                fmt::format_to(std::back_inserter(result), "[tid:{}] ", message.nativeThreadId);
+            else
+                fmt::format_to(std::back_inserter(result), "[tid:{:x}] ", ThreadIdHash(message.threadId));
         }
 
         if (options.includeSourceLocation)
@@ -108,5 +113,19 @@ namespace UnrealCore::Logging
 
         result.append(message.text);
         return result;
+    }
+
+    std::string_view LogFormatter::FormatCached(const LogMessage& message,
+                                                const LogFormatOptions& options)
+    {
+        const std::uint16_t key = options.Key();
+        if (message.formattedText && message.formattedOptionsKey == key)
+            return *message.formattedText;
+
+        // Форматируем один раз для данного набора опций; результат сохраняется
+        // в сообщении и переиспользуется следующими приёмниками.
+        message.formattedText = Format(message, options);
+        message.formattedOptionsKey = key;
+        return *message.formattedText;
     }
 }

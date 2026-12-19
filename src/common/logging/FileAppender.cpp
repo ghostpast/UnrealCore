@@ -47,6 +47,12 @@ namespace UnrealCore::Logging
         return m_stream.is_open();
     }
 
+    std::string FileAppender::LastError() const
+    {
+        std::scoped_lock lock(m_mutex);
+        return m_lastError;
+    }
+
     bool FileAppender::OpenStream()
     {
         if (m_stream.is_open())
@@ -54,6 +60,11 @@ namespace UnrealCore::Logging
             m_stream.flush();
             m_stream.close();
         }
+
+        // Сбрасываем возможные failbit/badbit от предыдущей ошибки записи
+        // или закрытия: без clear() повторный open() на потоке в ошибочном
+        // состоянии может не открыть файл даже после устранения причины.
+        m_stream.clear();
 
         m_lastError.clear();
         m_currentSize = 0;
@@ -78,7 +89,11 @@ namespace UnrealCore::Logging
             }
         }
 
-        std::ios::openmode mode = std::ios::out;
+        // Всегда открываем файл в бинарном режиме. На Windows
+        // текстовый режим превращает '\n' в "\r\n", из-за чего реальный
+        // размер файла растёт быстрее m_currentSize, а байты вне текущей
+        // кодовой страницы могут искажаться.
+        std::ios::openmode mode = std::ios::out | std::ios::binary;
         mode |= m_config.append ? std::ios::app : std::ios::trunc;
         m_stream.open(filePath, mode);
         if (!m_stream.is_open())
@@ -101,6 +116,8 @@ namespace UnrealCore::Logging
 
     bool FileAppender::Rotate()
     {
+        std::string rotationError;
+
         m_stream.flush();
         m_stream.close();
 
@@ -135,8 +152,8 @@ namespace UnrealCore::Logging
                 std::filesystem::rename(source, target, renameError);
                 if (renameError)
                 {
-                    m_lastError = fmt::format("не удалось переименовать '{}' в '{}': {}",
-                                              source, target, renameError.message());
+                    rotationError = fmt::format("не удалось переименовать '{}' в '{}': {}",
+                                                source, target, renameError.message());
                 }
             }
 
@@ -153,15 +170,18 @@ namespace UnrealCore::Logging
                     std::filesystem::rename(m_config.path, first, renameError);
                     if (renameError)
                     {
-                        m_lastError = fmt::format("не удалось переименовать '{}' в '{}': {}",
-                                                  m_config.path, first, renameError.message());
+                        rotationError = fmt::format("не удалось переименовать '{}' в '{}': {}",
+                                                    m_config.path, first, renameError.message());
                     }
                 }
             }
         }
 
         m_currentSize = 0;
-        return OpenStream();
+        const bool opened = OpenStream();
+        if (opened && !rotationError.empty())
+            m_lastError = std::move(rotationError);
+        return opened;
     }
 
     void FileAppender::Write(const LogMessage& message)
@@ -169,7 +189,7 @@ namespace UnrealCore::Logging
         if (message.level < m_config.minLevel)
             return;
 
-        const std::string line = LogFormatter::Format(message, m_config.format);
+        const std::string_view line = LogFormatter::FormatCached(message, m_config.format);
         const std::uintmax_t needed = static_cast<std::uintmax_t>(line.size()) + 1;
 
         std::scoped_lock lock(m_mutex);
@@ -187,13 +207,30 @@ namespace UnrealCore::Logging
 
         m_stream.write(line.data(), static_cast<std::streamsize>(line.size()));
         m_stream.put('\n');
+        if (!m_stream)
+        {
+            // Ошибка записи (например, диск переполнен). Сохраняем причину
+            // в m_lastError и сбрасываем failbit/badbit, чтобы следующая
+            // попытка могла восстановиться после устранения проблемы.
+            m_lastError = fmt::format("ошибка записи в файл журнала '{}'", m_config.path);
+            m_stream.clear();
+            return;
+        }
+
         m_currentSize += needed;
     }
 
     void FileAppender::Flush()
     {
         std::scoped_lock lock(m_mutex);
-        if (m_stream.is_open())
-            m_stream.flush();
+        if (!m_stream.is_open())
+            return;
+
+        m_stream.flush();
+        if (!m_stream)
+        {
+            m_lastError = fmt::format("ошибка записи в файл журнала '{}'", m_config.path);
+            m_stream.clear();
+        }
     }
 }

@@ -8,6 +8,8 @@
 #include "logging/LogLevel.h"
 
 #include <chrono>
+#include <cstdint>
+#include <optional>
 #include <source_location>
 #include <string>
 #include <thread>
@@ -18,11 +20,18 @@ namespace UnrealCore::Logging
     // безопасно передаваться в асинхронную очередь.
     struct LogMessage
     {
-        LogLevel level{LogLevel::Info};             // важность сообщения
-        std::string category;                       // категория (подсистема)
+        LogLevel level{LogLevel::Info};               // важность сообщения
+        std::string category;                         // категория (подсистема)
         std::chrono::system_clock::time_point time{}; // момент создания сообщения
-        std::thread::id threadId{};                 // поток, создавший сообщение
-        std::source_location location{};            // файл и строка вызова
-        std::string text;                           // отформатированный текст
+        std::thread::id threadId{};                   // std::thread::id создавшего потока
+        std::uint64_t nativeThreadId{0};              // системный TID (Windows/Linux)
+        std::source_location location{};              // файл и строка вызова
+        std::string text;                             // отформатированный текст
+
+        // Кэш последней отформатированной строки журнала. Позволяет нескольким
+        // приёмникам с одинаковыми LogFormatOptions переиспользовать результат
+        // и не собирать строку заново для каждого приёмника.
+        mutable std::optional<std::string> formattedText;
+        mutable std::uint16_t formattedOptionsKey{0};
     };
 }
