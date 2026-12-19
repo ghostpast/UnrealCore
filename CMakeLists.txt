@@ -68,6 +68,7 @@ configure_file(
 )
 # --- конец генерации ---
 
+add_subdirectory(src/build-deps/openssl)
 add_subdirectory(src/build-deps/libpq)
 add_subdirectory(src/build-deps/freetds)
 add_subdirectory(src/build-deps/asio)

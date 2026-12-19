@@ -11,3 +11,6 @@
 [submodule "freetds"]
 	path = src/deps/freetds
 	url = https://github.com/FreeTDS/freetds.git
+[submodule "src/deps/openssl"]
+	path = src/deps/openssl
+	url = https://github.com/openssl/openssl.git
