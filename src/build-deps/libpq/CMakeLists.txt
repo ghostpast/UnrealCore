@@ -28,11 +28,10 @@ include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/PgConfigChecks.cmake)
 # ---- сгенерированные заголовки ----
 file(MAKE_DIRECTORY ${GEN_DIR})
 configure_file(config/pg_config.h.in       ${GEN_DIR}/pg_config.h)
-configure_file(config/pg_config_ext.h.in   ${GEN_DIR}/pg_config_ext.h)
 configure_file(config/pg_config_os.h.in    ${GEN_DIR}/pg_config_os.h)
 configure_file(config/pg_config_paths.h.in ${GEN_DIR}/pg_config_paths.h)
 
-# ---- исходники libpq (Makefile, REL_18_6, без SSL/GSS) --------------------
+# ---- исходники libpq (Makefile, REL_19_0, без SSL/GSS) --------------------
 set(LIBPQ_SRC
         fe-auth.c fe-auth-scram.c fe-auth-oauth.c fe-cancel.c fe-connect.c
         fe-exec.c fe-lobj.c fe-misc.c fe-print.c fe-protocol3.c fe-secure.c
@@ -100,10 +99,15 @@ target_include_directories(pq
 target_compile_definitions(pq PRIVATE FRONTEND SO_MAJOR_VERSION=5)
 set_target_properties(pq PROPERTIES
         C_STANDARD 11 OUTPUT_NAME $<IF:$<BOOL:${WIN32}>,libpq,pq>
-        VERSION 5.18 SOVERSION 5 POSITION_INDEPENDENT_CODE ON)
+        VERSION 5.19 SOVERSION 5 POSITION_INDEPENDENT_CODE ON)
 
 if(WIN32)
     target_compile_definitions(pq PRIVATE WIN32_LEAN_AND_MEAN _CRT_SECURE_NO_WARNINGS)
+    # win32_port.h сам определяет WIN32_LEAN_AND_MEAN, уже заданный глобально, —
+    # MSVC предупреждает C4005 на одинаковое переопределение. Гасим только его.
+    if(MSVC)
+        target_compile_options(pq PRIVATE /wd4005)
+    endif()
     target_link_libraries(pq PRIVATE ws2_32 secur32 shell32 advapi32)
     # экспорт по exports.txt -> .def
     set(DEF_FILE ${CMAKE_CURRENT_BINARY_DIR}/libpq.def)
