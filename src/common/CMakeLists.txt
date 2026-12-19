@@ -72,7 +72,7 @@ target_include_directories(common PUBLIC
         ${CMAKE_BINARY_DIR}/src/deps/mariadb-connector-c/include
 )
 
-target_link_libraries(common PUBLIC libmariadb libpq freetds_ct asio openssl::ssl openssl::crypto)
+target_link_libraries(common PUBLIC libmariadb libpq freetds_ct asio fmt::fmt openssl::ssl openssl::crypto)
 add_dependencies(common freetds_ep openssl_ep)
 
 if(WIN32)
