@@ -1,4 +1,10 @@
-add_library(common STATIC
+add_library(common SHARED
+        logging/ConsoleAppender.cpp
+        logging/FileAppender.cpp
+        logging/Log.cpp
+        logging/LogFormatter.cpp
+        logging/LogLevel.cpp
+
         database/DatabaseFactory.cpp
         database/mariadb/MariaDbConnection.cpp
         database/mariadb/MariaDbResult.cpp
@@ -72,7 +78,17 @@ target_include_directories(common PUBLIC
         ${CMAKE_BINARY_DIR}/src/deps/mariadb-connector-c/include
 )
 
-target_link_libraries(common PUBLIC libmariadb libpq freetds_ct asio fmt::fmt openssl::ssl openssl::crypto)
+# Клиентские библиотеки СУБД и остальные зависимости берутся из целей,
+# созданных CMake-файлами в src/build-deps/ и подмодулей.
+target_link_libraries(common PUBLIC
+        libmariadb
+        libpq
+        freetds_ct
+        asio
+        fmt::fmt
+        openssl::ssl
+        openssl::crypto
+)
 add_dependencies(common freetds_ep openssl_ep)
 
 if(WIN32)
@@ -80,4 +96,29 @@ if(WIN32)
 else()
     find_package(Threads REQUIRED)
     target_link_libraries(common PUBLIC Threads::Threads)
+endif()
+
+# --- Размещение разделяемой библиотеки common в bin ---
+# DLL на Windows попадает в bin через глобальный CMAKE_RUNTIME_OUTPUT_DIRECTORY,
+# а на Linux .so по умолчанию остаётся в каталоге цели (тип LIBRARY).
+# Направляем обе разделяемые библиотеки в bin, как у остальных подмодулей.
+get_property(_common_multi_config GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
+if(_common_multi_config)
+    set(_common_output_dir "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/$<CONFIG>")
+else()
+    set(_common_output_dir "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}")
+endif()
+
+set_target_properties(common PROPERTIES
+        OUTPUT_NAME common
+        RUNTIME_OUTPUT_DIRECTORY "${_common_output_dir}"
+        LIBRARY_OUTPUT_DIRECTORY "${_common_output_dir}"
+        POSITION_INDEPENDENT_CODE ON
+        CXX_STANDARD 23
+        CXX_STANDARD_REQUIRED ON
+        CXX_EXTENSIONS OFF)
+
+if(WIN32)
+    # Экспортирует все символы common.dll и создаёт import-библиотеку для exe.
+    set_target_properties(common PROPERTIES WINDOWS_EXPORT_ALL_SYMBOLS ON)
 endif()

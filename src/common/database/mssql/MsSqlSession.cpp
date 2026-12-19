@@ -6,12 +6,21 @@
 #include "MsSqlSession.h"
 
 #include <algorithm>
+#include <cstdint>
 #include <cstring>
 #include <format>
 #include <limits>
 #include <optional>
 #include <utility>
 #include <vector>
+
+// В cspublic.h FreeTDS имя cs_dt_crack подменяется макросом на cs_dt_crack_v2,
+// однако Windows-библиотека ct.lib экспортирует только cs_dt_crack
+// (см. src/deps/freetds/src/ctlib/ctlib.def). Возвращаем исходное имя;
+// большие типы дат разбираются ниже самостоятельно.
+#ifdef cs_dt_crack
+#undef cs_dt_crack
+#endif
 
 namespace UnrealCore::Database
 {
@@ -159,12 +168,85 @@ namespace UnrealCore::Database
             return ColumnKind::Text;
         }
 
+        // Разбирает CS_BIGTIME_TYPE и CS_BIGDATETIME_TYPE вручную.
+        // Старая cs_dt_crack для них возвращает CS_FAIL, а cs_dt_crack_v2
+        // на Windows не экспортируется. Алгоритм повторяет tds_datecrack
+        // из FreeTDS (src/tds/convert.c).
+        bool CrackBigDateTime(CS_INT type, const void* value, CS_DATEREC& record) noexcept
+        {
+            static_assert(sizeof(CS_BIGDATETIME) == sizeof(std::uint64_t));
+            static_assert(sizeof(CS_BIGTIME) == sizeof(std::uint64_t));
+
+            std::uint64_t raw = 0;
+            std::memcpy(&raw, value, sizeof(raw));
+
+            constexpr std::uint64_t BigDateTimeBias = 693961;
+            int daysSinceEpoch = 0;
+            unsigned int time = 0;
+            int decimicroseconds = 0;
+            int seconds = 0;
+
+            if (type == CS_BIGTIME_TYPE)
+            {
+                decimicroseconds = static_cast<int>((raw % 1000000u) * 10u);
+                time = static_cast<unsigned int>((raw / 1000000u) % 86400u);
+                seconds = static_cast<int>(time % 60u);
+                time /= 60u;
+            }
+            else if (type == CS_BIGDATETIME_TYPE)
+            {
+                decimicroseconds = static_cast<int>((raw % 1000000u) * 10u);
+                raw /= 1000000u;
+                seconds = static_cast<int>(raw % 60u);
+                raw /= 60u;
+                time = static_cast<unsigned int>(raw % (24u * 60u));
+                daysSinceEpoch = static_cast<int>(raw / (24u * 60u) - BigDateTimeBias);
+            }
+            else
+            {
+                return false;
+            }
+
+            int l = daysSinceEpoch + (146038 + 146097 * 4);
+            const int weekday = (l + 4) % 7;
+            const int century = (4 * l) / 146097;
+            l = l - (146097 * century + 3) / 4;
+            const int yearInCentury = (4000 * (l + 1)) / 1461001;
+            l = l - (1461 * yearInCentury) / 4;
+            int dayOfYear = l >= 306 ? l - 305 : l + 60;
+            l += 31;
+            const int j = (80 * l) / 2447;
+            const int day = l - (2447 * j) / 80;
+            const int monthIndex = j / 11;
+            const int month = j + 1 - 12 * monthIndex;
+            const int year = 100 * (century - 1) + yearInCentury + monthIndex;
+            if (monthIndex == 0 && (year & 3) == 0 && (year % 100 != 0 || year % 400 == 0))
+                ++dayOfYear;
+
+            record.dateyear = year;
+            record.datemonth = month;
+            record.datedmonth = day;
+            record.datedyear = dayOfYear;
+            record.datedweek = weekday;
+            record.datehour = static_cast<int>(time / 60u);
+            record.dateminute = static_cast<int>(time % 60u);
+            record.datesecond = seconds;
+            record.datemsecond = decimicroseconds / 10000;
+            record.datetzone = 0;
+            record.datesecfrac = decimicroseconds / 10;
+            record.datesecprec = 1000000;
+            return true;
+        }
+
         // Форматирует значение даты/времени в ISO 8601.
         // Смещение часового пояса (datetimeoffset) CT-Library не передаёт.
         std::optional<std::string> FormatDateTime(CS_CONTEXT* context, CS_INT type, void* value)
         {
             CS_DATEREC record{};
-            if (cs_dt_crack(context, type, value, &record) != CS_SUCCEED)
+            const bool cracked = (type == CS_BIGDATETIME_TYPE || type == CS_BIGTIME_TYPE)
+                ? CrackBigDateTime(type, value, record)
+                : cs_dt_crack(context, type, value, &record) == CS_SUCCEED;
+            if (!cracked)
                 return std::nullopt;
 
             // В CS_DATEREC месяц нумеруется с нуля.
