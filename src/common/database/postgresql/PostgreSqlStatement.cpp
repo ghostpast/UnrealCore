@@ -7,6 +7,9 @@
 
 #include "PostgreSqlResult.h"
 
+#include "logging/Log.h"
+#include "logging/LogCategory.h"
+
 #include <atomic>
 #include <charconv>
 #include <cstdio>
@@ -39,6 +42,14 @@ namespace UnrealCore::Database
 
             return std::string{buffer, static_cast<std::size_t>(written)};
         }
+
+        // Убирает завершающие переводы строк из сообщений libpq.
+        std::string_view TrimNewlines(std::string_view text) noexcept
+        {
+            while (!text.empty() && (text.back() == '\n' || text.back() == '\r'))
+                text.remove_suffix(1);
+            return text;
+        }
     }
 
     PostgreSqlStatement::PostgreSqlStatement(PGconn* connection, std::string query)
@@ -69,6 +80,7 @@ namespace UnrealCore::Database
         if (_connection == nullptr)
         {
             _lastError = "PostgreSqlStatement: соединение отсутствует";
+            UC_LOG_ERROR(Logging::LogCategory::Database, "PostgreSQL: {}", _lastError);
             return false;
         }
 
@@ -76,6 +88,8 @@ namespace UnrealCore::Database
         if (result == nullptr)
         {
             _lastError = PQerrorMessage(_connection);
+            UC_LOG_ERROR(Logging::LogCategory::Database, "PostgreSQL: ошибка подготовки запроса: {}",
+                         TrimNewlines(_lastError));
             return false;
         }
 
@@ -86,7 +100,11 @@ namespace UnrealCore::Database
         PQclear(result);
 
         if (!ok)
+        {
+            UC_LOG_ERROR(Logging::LogCategory::Database, "PostgreSQL: ошибка подготовки запроса: {}",
+                         TrimNewlines(_lastError));
             return false;
+        }
 
         // Узнаём фактическое количество параметров, чтобы заранее выделить слоты.
         if (PGresult* description = PQdescribePrepared(_connection, _name.c_str()))
@@ -177,6 +195,7 @@ namespace UnrealCore::Database
         if (_connection == nullptr || !_prepared)
         {
             _lastError = "PostgreSqlStatement: запрос не подготовлен";
+            UC_LOG_ERROR(Logging::LogCategory::Database, "PostgreSQL: {}", _lastError);
             return nullptr;
         }
 
@@ -198,7 +217,11 @@ namespace UnrealCore::Database
             0);       // результат в текстовом формате
 
         if (result == nullptr)
+        {
             _lastError = PQerrorMessage(_connection);
+            UC_LOG_ERROR(Logging::LogCategory::Database, "PostgreSQL: ошибка выполнения подготовленного запроса: {}",
+                         TrimNewlines(_lastError));
+        }
 
         return result;
     }
@@ -213,6 +236,8 @@ namespace UnrealCore::Database
         if (status != PGRES_COMMAND_OK && status != PGRES_TUPLES_OK)
         {
             _lastError = PQresultErrorMessage(result);
+            UC_LOG_ERROR(Logging::LogCategory::Database, "PostgreSQL: ошибка выполнения подготовленного запроса: {}",
+                         TrimNewlines(_lastError));
             PQclear(result);
             return 0;
         }
@@ -245,6 +270,8 @@ namespace UnrealCore::Database
         if (status != PGRES_TUPLES_OK && status != PGRES_SINGLE_TUPLE)
         {
             _lastError = PQresultErrorMessage(result);
+            UC_LOG_ERROR(Logging::LogCategory::Database, "PostgreSQL: запрос не вернул набор строк: {}",
+                         TrimNewlines(_lastError));
             PQclear(result);
             return nullptr;
         }

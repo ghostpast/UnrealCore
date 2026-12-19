@@ -8,6 +8,9 @@
 #include "MariaDbResult.h"
 #include "MariaDbStatement.h"
 
+#include "logging/Log.h"
+#include "logging/LogCategory.h"
+
 #include <utility>
 
 namespace UnrealCore::Database
@@ -58,6 +61,7 @@ namespace UnrealCore::Database
 
         m_connected = false;
         m_lastError = std::move(error);
+        UC_LOG_ERROR(Logging::LogCategory::Database, "MariaDB: ошибка подключения: {}", m_lastError);
         return false;
     }
 
@@ -114,6 +118,9 @@ namespace UnrealCore::Database
         }
 
         m_connected = true;
+        UC_LOG_INFO(Logging::LogCategory::Database,
+                    "MariaDB: подключение установлено ({}:{}, база '{}', пользователь '{}')",
+                    config.host, config.port, config.database, config.user);
         return true;
     }
 
@@ -121,6 +128,7 @@ namespace UnrealCore::Database
     {
         if (m_handle != nullptr)
         {
+            UC_LOG_DEBUG(Logging::LogCategory::Database, "MariaDB: разрыв подключения");
             mysql_close(m_handle);
             m_handle = nullptr;
         }
@@ -138,11 +146,13 @@ namespace UnrealCore::Database
     {
         if (!m_connected)
         {
+            UC_LOG_WARN(Logging::LogCategory::Database, "MariaDB: попытка выполнить запрос без подключения");
             return 0;
         }
 
         if (mysql_real_query(m_handle, query.c_str(), query.size()) != 0)
         {
+            UC_LOG_ERROR(Logging::LogCategory::Database, "MariaDB: ошибка выполнения запроса: {}", mysql_error(m_handle));
             return 0;
         }
 
@@ -153,17 +163,20 @@ namespace UnrealCore::Database
     {
         if (!m_connected)
         {
+            UC_LOG_WARN(Logging::LogCategory::Database, "MariaDB: попытка выполнить запрос без подключения");
             return nullptr;
         }
 
         if (mysql_real_query(m_handle, query.c_str(), query.size()) != 0)
         {
+            UC_LOG_ERROR(Logging::LogCategory::Database, "MariaDB: ошибка выполнения запроса: {}", mysql_error(m_handle));
             return nullptr;
         }
 
         MYSQL_RES* rawResult = mysql_store_result(m_handle);
         if (rawResult == nullptr)
         {
+            UC_LOG_ERROR(Logging::LogCategory::Database, "MariaDB: не удалось получить результат запроса: {}", mysql_error(m_handle));
             return nullptr;
         }
 
@@ -174,17 +187,20 @@ namespace UnrealCore::Database
     {
         if (!m_connected)
         {
+            UC_LOG_WARN(Logging::LogCategory::Database, "MariaDB: попытка подготовить запрос без подключения");
             return nullptr;
         }
 
         MYSQL_STMT* stmt = mysql_stmt_init(m_handle);
         if (stmt == nullptr)
         {
+            UC_LOG_ERROR(Logging::LogCategory::Database, "MariaDB: не удалось создать подготовленный запрос: {}", mysql_error(m_handle));
             return nullptr;
         }
 
         if (mysql_stmt_prepare(stmt, query.c_str(), query.size()) != 0)
         {
+            UC_LOG_ERROR(Logging::LogCategory::Database, "MariaDB: ошибка подготовки запроса: {}", mysql_stmt_error(stmt));
             mysql_stmt_close(stmt);
             return nullptr;
         }
@@ -196,31 +212,49 @@ namespace UnrealCore::Database
     {
         if (!m_connected)
         {
+            UC_LOG_WARN(Logging::LogCategory::Database, "MariaDB: попытка начать транзакцию без подключения");
             return false;
         }
 
         static const std::string query = "START TRANSACTION";
-        return mysql_real_query(m_handle, query.c_str(), query.size()) == 0;
+        if (mysql_real_query(m_handle, query.c_str(), query.size()) != 0)
+        {
+            UC_LOG_ERROR(Logging::LogCategory::Database, "MariaDB: не удалось начать транзакцию: {}", mysql_error(m_handle));
+            return false;
+        }
+        return true;
     }
 
     bool MariaDbConnection::Commit()
     {
         if (!m_connected)
         {
+            UC_LOG_WARN(Logging::LogCategory::Database, "MariaDB: попытка зафиксировать транзакцию без подключения");
             return false;
         }
 
-        return mysql_commit(m_handle) == 0;
+        if (mysql_commit(m_handle) != 0)
+        {
+            UC_LOG_ERROR(Logging::LogCategory::Database, "MariaDB: не удалось зафиксировать транзакцию: {}", mysql_error(m_handle));
+            return false;
+        }
+        return true;
     }
 
     bool MariaDbConnection::Rollback()
     {
         if (!m_connected)
         {
+            UC_LOG_WARN(Logging::LogCategory::Database, "MariaDB: попытка откатить транзакцию без подключения");
             return false;
         }
 
-        return mysql_rollback(m_handle) == 0;
+        if (mysql_rollback(m_handle) != 0)
+        {
+            UC_LOG_ERROR(Logging::LogCategory::Database, "MariaDB: не удалось откатить транзакцию: {}", mysql_error(m_handle));
+            return false;
+        }
+        return true;
     }
 
     std::string MariaDbConnection::GetLastError() const

@@ -7,6 +7,9 @@
 
 #include "MariaDbStmtResult.h"
 
+#include "logging/Log.h"
+#include "logging/LogCategory.h"
+
 namespace UnrealCore::Database
 {
     MariaDbStatement::MariaDbStatement(MYSQL_STMT* statement)
@@ -163,7 +166,12 @@ namespace UnrealCore::Database
 
         if (!m_binds.empty())
         {
-            mysql_stmt_bind_param(m_statement, m_binds.data());
+            if (mysql_stmt_bind_param(m_statement, m_binds.data()) != 0)
+            {
+                UC_LOG_ERROR(Logging::LogCategory::Database,
+                             "MariaDB: ошибка привязки параметров запроса: {}",
+                             mysql_stmt_error(m_statement));
+            }
         }
     }
 
@@ -173,6 +181,8 @@ namespace UnrealCore::Database
 
         if (mysql_stmt_execute(m_statement) != 0)
         {
+            UC_LOG_ERROR(Logging::LogCategory::Database, "MariaDB: ошибка выполнения подготовленного запроса: {}",
+                         mysql_stmt_error(m_statement));
             return 0;
         }
 
@@ -185,6 +195,8 @@ namespace UnrealCore::Database
 
         if (mysql_stmt_execute(m_statement) != 0)
         {
+            UC_LOG_ERROR(Logging::LogCategory::Database, "MariaDB: ошибка выполнения подготовленного запроса: {}",
+                         mysql_stmt_error(m_statement));
             return nullptr;
         }
 
@@ -197,6 +209,8 @@ namespace UnrealCore::Database
 
         if (mysql_stmt_store_result(m_statement) != 0)
         {
+            UC_LOG_ERROR(Logging::LogCategory::Database, "MariaDB: не удалось получить результат подготовленного запроса: {}",
+                         mysql_stmt_error(m_statement));
             mysql_free_result(metaResult);
             return nullptr;
         }

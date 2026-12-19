@@ -5,6 +5,9 @@
 
 #include "MsSqlStatement.h"
 
+#include "logging/Log.h"
+#include "logging/LogCategory.h"
+
 #include <charconv>
 #include <format>
 #include <limits>
@@ -109,12 +112,14 @@ namespace UnrealCore::Database
         if (session == nullptr || !session->IsAlive())
         {
             _lastError = "MsSqlStatement: соединение отсутствует";
+            UC_LOG_ERROR(Logging::LogCategory::Database, "MSSQL: {}", _lastError);
             return false;
         }
 
         if (_query.empty())
         {
             _lastError = "MsSqlStatement: пустой текст запроса";
+            UC_LOG_ERROR(Logging::LogCategory::Database, "MSSQL: {}", _lastError);
             return false;
         }
 
@@ -209,6 +214,7 @@ namespace UnrealCore::Database
         if (!_prepared)
         {
             _lastError = "MsSqlStatement: запрос не подготовлен";
+            UC_LOG_ERROR(Logging::LogCategory::Database, "MSSQL: {}", _lastError);
             return nullptr;
         }
 
@@ -216,6 +222,7 @@ namespace UnrealCore::Database
         if (session == nullptr || !session->IsAlive())
         {
             _lastError = "MsSqlStatement: соединение закрыто";
+            UC_LOG_ERROR(Logging::LogCategory::Database, "MSSQL: {}", _lastError);
             return nullptr;
         }
 
@@ -224,6 +231,7 @@ namespace UnrealCore::Database
             _lastError = std::format(
                 "MsSqlStatement: привязан параметр с индексом {}, а в запросе плейсхолдеров '?': {}",
                 _parameters.size() - 1, _placeholderCount);
+            UC_LOG_ERROR(Logging::LogCategory::Database, "MSSQL: {}", _lastError);
             return nullptr;
         }
 

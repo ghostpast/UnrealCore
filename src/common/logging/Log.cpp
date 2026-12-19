@@ -222,8 +222,9 @@ namespace UnrealCore::Logging
                     appenders.push_back(std::make_unique<ConsoleAppender>(consoleConfig));
                 }
 
-                // Файловый приёмник создаётся только при заданном пути.
-                if (!config.filePath.empty())
+                // Файловый приёмник создаётся только при заданном пути
+                // и включённой записи в файл.
+                if (config.fileEnabled && !config.filePath.empty())
                 {
                     FileAppenderConfig fileConfig;
                     fileConfig.path = config.filePath;

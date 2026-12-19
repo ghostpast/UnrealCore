@@ -9,6 +9,9 @@
 #include "mssql/MsSqlConnection.h"
 #include "postgresql/PostgreSqlConnection.h"
 
+#include "logging/Log.h"
+#include "logging/LogCategory.h"
+
 namespace UnrealCore::Database
 {
     std::unique_ptr<IDatabaseConnection> DatabaseFactory::Create(DatabaseType type)
@@ -25,6 +28,8 @@ namespace UnrealCore::Database
             return std::make_unique<MsSqlConnection>();
         }
 
+        UC_LOG_ERROR(Logging::LogCategory::Database,
+                     "Неизвестный тип СУБД: {}", static_cast<int>(type));
         return nullptr;
     }
 }

@@ -5,6 +5,9 @@
 
 #include "MariaDbStmtResult.h"
 
+#include "logging/Log.h"
+#include "logging/LogCategory.h"
+
 #include <cstring>
 
 namespace UnrealCore::Database
@@ -102,6 +105,8 @@ namespace UnrealCore::Database
 
         if (fetchResult != 0)
         {
+            UC_LOG_ERROR(Logging::LogCategory::Database, "MariaDB: ошибка чтения строки результата: {}",
+                         mysql_stmt_error(m_statement));
             return false;
         }
 

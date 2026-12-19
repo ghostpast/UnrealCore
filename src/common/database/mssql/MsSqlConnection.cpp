@@ -9,6 +9,9 @@
 #include "MsSqlSession.h"
 #include "MsSqlStatement.h"
 
+#include "logging/Log.h"
+#include "logging/LogCategory.h"
+
 #include <utility>
 
 namespace UnrealCore::Database
@@ -29,6 +32,7 @@ namespace UnrealCore::Database
         {
             _lastError = "MsSqlConnection: режим TLS задаётся в freetds.conf; "
                          "для MSSQL допустим только SslMode::Prefer";
+            UC_LOG_ERROR(Logging::LogCategory::Database, "MSSQL: {}", _lastError);
             return false;
         }
 
@@ -42,6 +46,9 @@ namespace UnrealCore::Database
         _session = std::move(session);
         _lastError.clear();
         _inTransaction = false;
+        UC_LOG_INFO(Logging::LogCategory::Database,
+                    "MSSQL: подключение установлено ({}:{}, база '{}', пользователь '{}')",
+                    config.host, config.port, config.database, config.user);
         return true;
     }
 
@@ -49,6 +56,7 @@ namespace UnrealCore::Database
     {
         if (_session != nullptr)
         {
+            UC_LOG_DEBUG(Logging::LogCategory::Database, "MSSQL: разрыв подключения");
             // Незавершённую транзакцию сервер откатит при закрытии соединения.
             _session->Close();
             _session.reset();
@@ -68,6 +76,7 @@ namespace UnrealCore::Database
             return true;
 
         _lastError = "MsSqlConnection: соединение не установлено";
+        UC_LOG_WARN(Logging::LogCategory::Database, "MSSQL: попытка выполнить операцию без подключения");
         return false;
     }
 
@@ -140,6 +149,7 @@ namespace UnrealCore::Database
         if (_inTransaction)
         {
             _lastError = "MsSqlConnection: транзакция уже открыта";
+            UC_LOG_WARN(Logging::LogCategory::Database, "MSSQL: {}", _lastError);
             return false;
         }
 
@@ -155,6 +165,7 @@ namespace UnrealCore::Database
         if (!_inTransaction)
         {
             _lastError = "MsSqlConnection: нет активной транзакции";
+            UC_LOG_WARN(Logging::LogCategory::Database, "MSSQL: попытка фиксации без активной транзакции");
             return false;
         }
 
@@ -168,6 +179,7 @@ namespace UnrealCore::Database
         if (!_inTransaction)
         {
             _lastError = "MsSqlConnection: нет активной транзакции";
+            UC_LOG_WARN(Logging::LogCategory::Database, "MSSQL: попытка отката без активной транзакции");
             return false;
         }
 

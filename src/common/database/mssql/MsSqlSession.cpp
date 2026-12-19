@@ -5,6 +5,9 @@
 
 #include "MsSqlSession.h"
 
+#include "logging/Log.h"
+#include "logging/LogCategory.h"
+
 #include <algorithm>
 #include <cstdint>
 #include <cstring>
@@ -411,6 +414,8 @@ namespace UnrealCore::Database
             _lastError = _diagnostics;
         else
             _lastError = std::format("MsSqlSession: {}", fallback);
+
+        UC_LOG_ERROR(Logging::LogCategory::Database, "MSSQL: {}", _lastError);
     }
 
     bool MsSqlSession::InitializeContext(const DatabaseConfig& config)
@@ -841,6 +846,7 @@ namespace UnrealCore::Database
         if (!IsAlive())
         {
             _lastError = "MsSqlSession: соединение не установлено";
+            UC_LOG_ERROR(Logging::LogCategory::Database, "MSSQL: {}", _lastError);
             return execution;
         }
 

@@ -3,8 +3,10 @@
 * Условия использования указаны в файле LICENSE.md в корне проекта.
 */
 
-#include <iostream>
 #include <asio.hpp>
+#include "logging/Log.h"
+#include "logging/LogCategory.h"
+#include "logging/LogConfigLoader.h"
 #include "revision.h"
 
 #ifdef _WIN32
@@ -17,27 +19,42 @@ int main() {
     SetConsoleOutputCP(CP_UTF8);
     SetConsoleCP(CP_UTF8);
 #endif
-    
-    std::cout << "UnrealCore AuthServer" << std::endl;
-    std::cout << std::endl;
-    std::cout << "Revision: " << REVISION_ID << std::endl;
-    std::cout << "Branch:   " << REVISION_BRANCH << std::endl;
-    std::cout << "Date:     " << REVISION_DATE << std::endl;
-    std::cout << "Built:    " << REVISION_TIME << std::endl;
-    std::cout << std::endl;
-    
+
+    using namespace UnrealCore::Logging;
+
+    // Загружаем конфигурацию (authserver.conf рядом с exe); при отсутствии файла
+    // используются значения по умолчанию.
+    const LogConfigLoadResult configResult = LoadLogConfig();
+    if (!Log::Init(configResult.config))
+    {
+        UC_LOG_ERROR(LogCategory::AuthServer,
+                     "Не удалось открыть файл журнала '{}'", configResult.config.filePath);
+    }
+
+    for (const std::string& warning : configResult.warnings)
+        UC_LOG_WARN(LogCategory::AuthServer, "{}", warning);
+
+    UC_LOG_INFO(LogCategory::AuthServer, "UnrealCore AuthServer");
+    UC_LOG_INFO(LogCategory::AuthServer, "Revision: {}", REVISION_ID);
+    UC_LOG_INFO(LogCategory::AuthServer, "Branch:   {}", REVISION_BRANCH);
+    UC_LOG_INFO(LogCategory::AuthServer, "Date:     {}", REVISION_DATE);
+    UC_LOG_INFO(LogCategory::AuthServer, "Built:    {}", REVISION_TIME);
+
     asio::io_context io_context;
-    
+
     // Ждём Ctrl+C или сигнал завершения
     asio::signal_set signals(io_context, SIGINT, SIGTERM);
     signals.async_wait([&](const std::error_code&, int) {
-        std::cout << "\nЗавершение работы..." << std::endl;
+        UC_LOG_INFO(LogCategory::AuthServer, "Завершение работы...");
         io_context.stop();
     });
-    
-    std::cout << "Для остановки нажмите Ctrl+C." << std::endl;
-    
+
+    UC_LOG_INFO(LogCategory::AuthServer, "Для остановки нажмите Ctrl+C.");
+
     io_context.run(); // блокирует поток, пока io_context не остановлен
-    
+
+    Log::Flush();
+    Log::Shutdown();
+
     return 0;
 }

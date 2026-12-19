@@ -32,7 +32,9 @@ namespace UnrealCore::Logging
         LogFormatOptions consoleFormat;
 
         // --- Файловый приёмник ---
-        // Пустой filePath отключает запись в файл.
+        // Включение записи в файл (см. секцию [file], ключ enabled).
+        // Пустой filePath также отключает запись в файл.
+        bool fileEnabled = true;
         std::string filePath;
         LogLevel fileLevel = LogLevel::Debug;
         bool fileAppend = true;

@@ -1,0 +1,446 @@
+/*
+* Copyright (C) 2026 Unreal Core
+* Условия использования указаны в файле LICENSE.md в корне проекта.
+*/
+
+#include "logging/LogConfigLoader.h"
+
+#include "logging/LogLevel.h"
+
+#include <charconv>
+#include <cstdint>
+#include <fstream>
+#include <sstream>
+#include <system_error>
+
+#if defined(_WIN32)
+#include <windows.h>
+#elif defined(__linux__)
+#include <unistd.h>
+#endif
+
+namespace UnrealCore::Logging
+{
+    namespace
+    {
+        // Приводит строку к нижнему регистру ASCII (имена ключей и секций
+        // в конфигурации — латиница).
+        std::string ToLower(std::string_view text)
+        {
+            std::string result(text);
+            for (char& symbol : result)
+            {
+                if (symbol >= 'A' && symbol <= 'Z')
+                    symbol = static_cast<char>(symbol - 'A' + 'a');
+            }
+            return result;
+        }
+
+        // Убирает пробельные символы с обоих концов строки.
+        std::string_view Trim(std::string_view text) noexcept
+        {
+            const auto isSpace = [](char symbol)
+            {
+                return symbol == ' ' || symbol == '\t' || symbol == '\r' || symbol == '\n';
+            };
+
+            while (!text.empty() && isSpace(text.front()))
+                text.remove_prefix(1);
+            while (!text.empty() && isSpace(text.back()))
+                text.remove_suffix(1);
+            return text;
+        }
+
+        // Убирает окружающие двойные или одинарные кавычки (для путей с пробелами).
+        std::string_view Unquote(std::string_view text) noexcept
+        {
+            if (text.size() >= 2 &&
+                ((text.front() == '"' && text.back() == '"') ||
+                 (text.front() == '\'' && text.back() == '\'')))
+            {
+                text.remove_prefix(1);
+                text.remove_suffix(1);
+            }
+            return text;
+        }
+
+        bool ParseBool(std::string_view text, bool& result) noexcept
+        {
+            const std::string lower = ToLower(text);
+            if (lower == "true" || lower == "1" || lower == "yes" || lower == "on")
+            {
+                result = true;
+                return true;
+            }
+            if (lower == "false" || lower == "0" || lower == "no" || lower == "off")
+            {
+                result = false;
+                return true;
+            }
+            return false;
+        }
+
+        template <typename T>
+        bool ParseUnsigned(std::string_view text, T& result) noexcept
+        {
+            const std::string_view trimmed = Trim(text);
+            if (trimmed.empty())
+                return false;
+
+            T value{};
+            const char* begin = trimmed.data();
+            const char* end = begin + trimmed.size();
+            const auto conversion = std::from_chars(begin, end, value);
+            if (conversion.ec != std::errc{} || conversion.ptr != end)
+                return false;
+
+            result = value;
+            return true;
+        }
+
+        bool ParseLevel(std::string_view text, LogLevel& result) noexcept
+        {
+            const auto parsed = ParseLogLevel(Trim(text));
+            if (!parsed)
+                return false;
+
+            result = *parsed;
+            return true;
+        }
+
+        // Аккумулятор разобранных строковых значений секции [file],
+        // из которых после разбора собирается итоговый путь к журналу.
+        struct FileSection
+        {
+            bool enabled = true;
+            std::string directory;
+            std::string name;
+        };
+    }
+
+    namespace
+    {
+        // Полный путь к исполняемому файлу текущего процесса.
+        std::filesystem::path ExecutablePath()
+        {
+#if defined(_WIN32)
+            std::wstring buffer(MAX_PATH, L'\0');
+            for (;;)
+            {
+                const DWORD length = ::GetModuleFileNameW(nullptr, buffer.data(),
+                                                          static_cast<DWORD>(buffer.size()));
+                if (length == 0)
+                    return {};
+                if (length < buffer.size())
+                {
+                    buffer.resize(length);
+                    break;
+                }
+                buffer.resize(buffer.size() * 2);
+            }
+            return std::filesystem::path(buffer);
+#elif defined(__linux__)
+            std::error_code ec;
+            const std::filesystem::path exe = std::filesystem::read_symlink("/proc/self/exe", ec);
+            if (ec)
+                return {};
+            return exe;
+#else
+            return {};
+#endif
+        }
+    }
+
+    std::filesystem::path ExecutableDirectory()
+    {
+        const std::filesystem::path executable = ExecutablePath();
+        return executable.empty() ? std::filesystem::path{} : executable.parent_path();
+    }
+
+    LogConfigLoadResult ParseLogConfig(std::string_view text,
+                                       const std::filesystem::path& baseDirectory,
+                                       std::string_view defaultLogFileName)
+    {
+        LogConfigLoadResult result;
+        result.config = LogConfig{};
+        result.config.fileEnabled = true;
+
+        FileSection file;
+        std::string section; // текущая секция в нижнем регистре
+
+        const auto warn = [&result](int lineNumber, const std::string& message)
+        {
+            result.warnings.push_back("конфигурация логирования, строка " + std::to_string(lineNumber) +
+                                      ": " + message);
+        };
+
+        std::size_t lineNumber = 0;
+        std::size_t position = 0;
+        while (position <= text.size())
+        {
+            const std::size_t end = text.find('\n', position);
+            const std::string_view rawLine = (end == std::string_view::npos)
+                ? text.substr(position)
+                : text.substr(position, end - position);
+            position = (end == std::string_view::npos) ? text.size() + 1 : end + 1;
+            ++lineNumber;
+
+            const std::string_view line = Trim(rawLine);
+            if (line.empty() || line.front() == '#' || line.front() == ';')
+                continue;
+
+            // Секция: [имя].
+            if (line.front() == '[' && line.back() == ']')
+            {
+                section = ToLower(Trim(line.substr(1, line.size() - 2)));
+                continue;
+            }
+
+            const std::size_t separator = line.find('=');
+            if (separator == std::string_view::npos)
+            {
+                warn(static_cast<int>(lineNumber), "ожидается «ключ = значение»");
+                continue;
+            }
+
+            const std::string key = ToLower(Trim(line.substr(0, separator)));
+            const std::string_view value = Unquote(Trim(line.substr(separator + 1)));
+
+            auto applyBool = [&](bool& target)
+            {
+                if (ParseBool(value, target))
+                    return true;
+                warn(static_cast<int>(lineNumber),
+                     "некорректное логическое значение для ключа '" + key + "': '" +
+                         std::string(value) + "' (ожидается true/false)");
+                return false;
+            };
+
+            auto applyLevel = [&](LogLevel& target)
+            {
+                if (ParseLevel(value, target))
+                    return true;
+                warn(static_cast<int>(lineNumber),
+                     "некорректный уровень для ключа '" + key + "': '" +
+                         std::string(value) + "' (ожидается trace/debug/info/warn/error/fatal)");
+                return false;
+            };
+
+            // Секция [categories]: ключ — имя категории, значение — её уровень.
+            if (section == "categories")
+            {
+                LogLevel level = LogLevel::Info;
+                if (applyLevel(level))
+                    result.config.categoryLevels.emplace(std::string(Trim(line.substr(0, separator))), level);
+                continue;
+            }
+
+            if (section == "general")
+            {
+                if (key == "level")
+                    applyLevel(result.config.level);
+                else if (key == "async")
+                    applyBool(result.config.async);
+                else
+                    warn(static_cast<int>(lineNumber), "неизвестный ключ в секции [general]: '" + key + "'");
+            }
+            else if (section == "console")
+            {
+                if (key == "enabled")
+                    applyBool(result.config.consoleEnabled);
+                else if (key == "level")
+                    applyLevel(result.config.consoleLevel);
+                else if (key == "colors")
+                    applyBool(result.config.consoleColors);
+                else if (key == "stderr_for_errors")
+                    applyBool(result.config.consoleUseStderrForErrors);
+                else if (key == "timestamp")
+                    applyBool(result.config.consoleFormat.includeTimestamp);
+                else if (key == "milliseconds")
+                    applyBool(result.config.consoleFormat.includeMilliseconds);
+                else if (key == "show_level")
+                    applyBool(result.config.consoleFormat.includeLevel);
+                else if (key == "category")
+                    applyBool(result.config.consoleFormat.includeCategory);
+                else if (key == "thread_id")
+                    applyBool(result.config.consoleFormat.includeThreadId);
+                else if (key == "source_location")
+                    applyBool(result.config.consoleFormat.includeSourceLocation);
+                else
+                    warn(static_cast<int>(lineNumber), "неизвестный ключ в секции [console]: '" + key + "'");
+            }
+            else if (section == "file")
+            {
+                if (key == "enabled")
+                    applyBool(file.enabled);
+                else if (key == "directory")
+                    file.directory = std::string(value);
+                else if (key == "name")
+                    file.name = std::string(value);
+                else if (key == "level")
+                    applyLevel(result.config.fileLevel);
+                else if (key == "append")
+                    applyBool(result.config.fileAppend);
+                else if (key == "max_size_mb")
+                {
+                    std::uintmax_t megabytes = 0;
+                    if (ParseUnsigned(value, megabytes))
+                        result.config.maxFileSize = megabytes * 1024u * 1024u;
+                    else
+                        warn(static_cast<int>(lineNumber),
+                             "некорректное число для ключа 'max_size_mb': '" + std::string(value) + "'");
+                }
+                else if (key == "max_backups")
+                {
+                    if (!ParseUnsigned(value, result.config.maxBackupFiles))
+                        warn(static_cast<int>(lineNumber),
+                             "некорректное число для ключа 'max_backups': '" + std::string(value) + "'");
+                }
+                else if (key == "timestamp")
+                    applyBool(result.config.fileFormat.includeTimestamp);
+                else if (key == "milliseconds")
+                    applyBool(result.config.fileFormat.includeMilliseconds);
+                else if (key == "show_level")
+                    applyBool(result.config.fileFormat.includeLevel);
+                else if (key == "category")
+                    applyBool(result.config.fileFormat.includeCategory);
+                else if (key == "thread_id")
+                    applyBool(result.config.fileFormat.includeThreadId);
+                else if (key == "source_location")
+                    applyBool(result.config.fileFormat.includeSourceLocation);
+                else
+                    warn(static_cast<int>(lineNumber), "неизвестный ключ в секции [file]: '" + key + "'");
+            }
+            else
+            {
+                warn(static_cast<int>(lineNumber),
+                     "ключ вне известной секции ([" + section + "]): '" + key + "'");
+            }
+        }
+
+        // Собираем итоговый путь к файлу журнала.
+        result.config.fileEnabled = file.enabled;
+        if (file.enabled)
+        {
+            std::filesystem::path directory;
+            if (file.directory.empty())
+                    directory = "logs";
+            else
+                    directory = std::filesystem::path(file.directory);
+
+            if (directory.is_relative())
+            {
+                std::filesystem::path base = baseDirectory;
+                if (base.empty())
+                    base = ExecutableDirectory();
+                if (!base.empty())
+                    directory = base / directory;
+            }
+
+            std::string name = file.name;
+            if (name.empty())
+                name = std::string(defaultLogFileName);
+            if (name.empty())
+                name = "unrealcore.log";
+
+            result.logFilePath = directory / name;
+            result.config.filePath = result.logFilePath.string();
+        }
+        else
+        {
+            result.config.filePath.clear();
+            result.logFilePath.clear();
+        }
+
+        // Если приёмник console выключен, файл тоже выключен и консоль выключена —
+        // сообщения всё равно должны куда-то попасть; не навязываем, оставляем как есть.
+
+        return result;
+    }
+
+    LogConfigLoadResult LoadLogConfig(const std::filesystem::path& path,
+                                      std::string_view defaultLogFileName,
+                                      const std::filesystem::path& relativeLogBase)
+    {
+        const std::filesystem::path executablePath = ExecutablePath();
+        const std::string executableStem = executablePath.stem().string();
+
+        // Имя файла конфигурации совпадает с именем бинарника: authserver.conf,
+        // worldserver.conf и т.д. Если имя определить не удалось — server.conf.
+        const std::string configFileName = executableStem.empty()
+            ? std::string{"server.conf"}
+            : executableStem + ".conf";
+
+        // Имя файла журнала по умолчанию, если ключ file.name пуст.
+        const std::string resolvedLogFileName = defaultLogFileName.empty()
+            ? (executableStem.empty() ? std::string{"unrealcore.log"} : executableStem + ".log")
+            : std::string(defaultLogFileName);
+
+        std::filesystem::path resolved;
+        std::vector<std::filesystem::path> candidates;
+
+        if (!path.empty())
+        {
+            candidates.push_back(path);
+        }
+        else
+        {
+            const std::filesystem::path exeDir = ExecutableDirectory();
+            if (!exeDir.empty())
+                candidates.push_back(exeDir / configFileName);
+
+            std::error_code ec;
+            const std::filesystem::path cwd = std::filesystem::current_path(ec);
+            if (!ec)
+            {
+                candidates.push_back(cwd / configFileName);
+                candidates.push_back(cwd.parent_path() / configFileName);
+            }
+        }
+
+        for (const auto& candidate : candidates)
+        {
+            std::error_code ec;
+            if (std::filesystem::is_regular_file(candidate, ec))
+            {
+                resolved = candidate;
+                break;
+            }
+        }
+
+        if (resolved.empty())
+        {
+            LogConfigLoadResult result;
+            result.config = LogConfig{};
+            result.config.fileEnabled = true;
+            result.configPath = path; // если путь задан явно — он и не найден
+            result.warnings.push_back(path.empty()
+                ? "файл конфигурации " + configFileName + " не найден, используются значения по умолчанию"
+                : "файл конфигурации не найден: " + path.string());
+            return result;
+        }
+
+        std::ifstream stream(resolved, std::ios::binary);
+        if (!stream.is_open())
+        {
+            LogConfigLoadResult result;
+            result.config = LogConfig{};
+            result.config.fileEnabled = true;
+            result.configPath = resolved;
+            result.warnings.push_back("не удалось открыть файл конфигурации: " + resolved.string());
+            return result;
+        }
+
+        std::ostringstream content;
+        content << stream.rdbuf();
+
+        const std::filesystem::path base = relativeLogBase.empty()
+            ? resolved.parent_path()
+            : relativeLogBase;
+
+        LogConfigLoadResult result = ParseLogConfig(content.str(), base, resolvedLogFileName);
+        result.configPath = resolved;
+        result.loaded = true;
+        return result;
+    }
+}

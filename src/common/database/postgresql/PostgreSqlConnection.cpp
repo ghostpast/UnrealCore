@@ -8,6 +8,9 @@
 #include "PostgreSqlResult.h"
 #include "PostgreSqlStatement.h"
 
+#include "logging/Log.h"
+#include "logging/LogCategory.h"
+
 #include <charconv>
 #include <string_view>
 #include <utility>
@@ -28,6 +31,14 @@ namespace UnrealCore::Database
             }
 
             return "prefer";
+        }
+
+        // Убирает завершающие переводы строк, которые добавляют функции libpq.
+        std::string_view TrimNewlines(std::string_view text) noexcept
+        {
+            while (!text.empty() && (text.back() == '\n' || text.back() == '\r'))
+                text.remove_suffix(1);
+            return text;
         }
     }
 
@@ -104,12 +115,15 @@ namespace UnrealCore::Database
         if (_connection == nullptr)
         {
             _lastError = "PostgreSqlConnection: не удалось выделить дескриптор соединения";
+            UC_LOG_ERROR(Logging::LogCategory::Database, "PostgreSQL: {}", _lastError);
             return false;
         }
 
         if (PQstatus(_connection) != CONNECTION_OK)
         {
             _lastError = PQerrorMessage(_connection);
+            UC_LOG_ERROR(Logging::LogCategory::Database, "PostgreSQL: ошибка подключения к {}:{}/{}: {}",
+                         config.host, config.port, config.database, TrimNewlines(_lastError));
             PQfinish(_connection);
             _connection = nullptr;
             return false;
@@ -117,6 +131,9 @@ namespace UnrealCore::Database
 
         _lastError.clear();
         _inTransaction = false;
+        UC_LOG_INFO(Logging::LogCategory::Database,
+                    "PostgreSQL: подключение установлено ({}:{}, база '{}', пользователь '{}')",
+                    config.host, config.port, config.database, config.user);
         return true;
     }
 
@@ -125,6 +142,7 @@ namespace UnrealCore::Database
         if (_connection == nullptr)
             return;
 
+        UC_LOG_DEBUG(Logging::LogCategory::Database, "PostgreSQL: разрыв подключения");
         PQfinish(_connection);
         _connection = nullptr;
         _inTransaction = false;
@@ -140,6 +158,7 @@ namespace UnrealCore::Database
         if (!IsConnected())
         {
             _lastError = "PostgreSqlConnection: соединение не установлено";
+            UC_LOG_WARN(Logging::LogCategory::Database, "PostgreSQL: попытка выполнить запрос без подключения");
             return 0;
         }
 
@@ -147,6 +166,8 @@ namespace UnrealCore::Database
         if (result == nullptr)
         {
             _lastError = PQerrorMessage(_connection);
+            UC_LOG_ERROR(Logging::LogCategory::Database, "PostgreSQL: ошибка выполнения запроса: {}",
+                         TrimNewlines(_lastError));
             return 0;
         }
 
@@ -154,6 +175,8 @@ namespace UnrealCore::Database
         if (status != PGRES_COMMAND_OK && status != PGRES_TUPLES_OK)
         {
             _lastError = PQresultErrorMessage(result);
+            UC_LOG_ERROR(Logging::LogCategory::Database, "PostgreSQL: ошибка выполнения запроса: {}",
+                         TrimNewlines(_lastError));
             PQclear(result);
             return 0;
         }
@@ -181,6 +204,7 @@ namespace UnrealCore::Database
         if (!IsConnected())
         {
             _lastError = "PostgreSqlConnection: соединение не установлено";
+            UC_LOG_WARN(Logging::LogCategory::Database, "PostgreSQL: попытка выполнить запрос без подключения");
             return nullptr;
         }
 
@@ -188,12 +212,16 @@ namespace UnrealCore::Database
         if (result == nullptr)
         {
             _lastError = PQerrorMessage(_connection);
+            UC_LOG_ERROR(Logging::LogCategory::Database, "PostgreSQL: ошибка выполнения запроса: {}",
+                         TrimNewlines(_lastError));
             return nullptr;
         }
 
         if (PQresultStatus(result) != PGRES_TUPLES_OK)
         {
             _lastError = PQresultErrorMessage(result);
+            UC_LOG_ERROR(Logging::LogCategory::Database, "PostgreSQL: запрос не вернул набор строк: {}",
+                         TrimNewlines(_lastError));
             PQclear(result);
             return nullptr;
         }
@@ -207,6 +235,7 @@ namespace UnrealCore::Database
         if (!IsConnected())
         {
             _lastError = "PostgreSqlConnection: соединение не установлено";
+            UC_LOG_WARN(Logging::LogCategory::Database, "PostgreSQL: попытка подготовить запрос без подключения");
             return nullptr;
         }
 
@@ -214,6 +243,8 @@ namespace UnrealCore::Database
         if (!statement->Prepare())
         {
             _lastError = statement->GetLastError();
+            UC_LOG_ERROR(Logging::LogCategory::Database, "PostgreSQL: ошибка подготовки запроса: {}",
+                         TrimNewlines(_lastError));
             return nullptr;
         }
 
@@ -226,6 +257,7 @@ namespace UnrealCore::Database
         if (!IsConnected())
         {
             _lastError = "PostgreSqlConnection: соединение не установлено";
+            UC_LOG_WARN(Logging::LogCategory::Database, "PostgreSQL: попытка выполнить команду без подключения");
             return false;
         }
 
@@ -233,12 +265,18 @@ namespace UnrealCore::Database
         if (result == nullptr)
         {
             _lastError = PQerrorMessage(_connection);
+            UC_LOG_ERROR(Logging::LogCategory::Database, "PostgreSQL: ошибка выполнения команды '{}': {}",
+                         sql, TrimNewlines(_lastError));
             return false;
         }
 
         const bool ok = PQresultStatus(result) == PGRES_COMMAND_OK;
         if (!ok)
+        {
             _lastError = PQresultErrorMessage(result);
+            UC_LOG_ERROR(Logging::LogCategory::Database, "PostgreSQL: ошибка выполнения команды '{}': {}",
+                         sql, TrimNewlines(_lastError));
+        }
         else
             _lastError.clear();
 
@@ -251,6 +289,7 @@ namespace UnrealCore::Database
         if (_inTransaction)
         {
             _lastError = "PostgreSqlConnection: транзакция уже открыта";
+            UC_LOG_WARN(Logging::LogCategory::Database, "PostgreSQL: {}", _lastError);
             return false;
         }
 
@@ -266,6 +305,7 @@ namespace UnrealCore::Database
         if (!_inTransaction)
         {
             _lastError = "PostgreSqlConnection: нет активной транзакции";
+            UC_LOG_WARN(Logging::LogCategory::Database, "PostgreSQL: попытка фиксации без активной транзакции");
             return false;
         }
 
@@ -279,6 +319,7 @@ namespace UnrealCore::Database
         if (!_inTransaction)
         {
             _lastError = "PostgreSqlConnection: нет активной транзакции";
+            UC_LOG_WARN(Logging::LogCategory::Database, "PostgreSQL: попытка отката без активной транзакции");
             return false;
         }
 
