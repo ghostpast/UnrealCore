@@ -6,14 +6,14 @@
 #pragma once
 
 #include "database/DatabaseConfig.h"
-#include "logging/LogConfig.h"
+#include "logging/Log.h"
 
 #include <filesystem>
 #include <string>
 #include <string_view>
 #include <vector>
 
-namespace UnrealCore::Logging
+namespace UnrealCore::Config
 {
     // Режим работы сервера.
     enum class ServerMode
@@ -23,9 +23,9 @@ namespace UnrealCore::Logging
     };
 
     // Результат загрузки конфигурации бинарника из файла (логирование и СУБД).
-    struct LogConfigLoadResult
+    struct ConfigLoadResult
     {
-        LogConfig config;                   // конфигурация логирования (умолчания + файл)
+        Logging::LogConfig config;          // конфигурация логирования (умолчания + файл)
         Database::DatabaseConfig database;  // параметры подключения к выбранной СУБД
         ServerMode mode{ServerMode::Prod};  // режим работы (секция [server], ключ mode)
         std::vector<std::string> warnings;  // предупреждения о некорректных строках/ключах
@@ -44,7 +44,7 @@ namespace UnrealCore::Logging
     // baseDirectory — каталог, от которого отсчитывается относительный
     // file.directory; empty — использовать каталог исполняемого файла.
     // defaultLogFileName — имя файла журнала, если ключ file.name пуст.
-    [[nodiscard]] LogConfigLoadResult ParseLogConfig(
+    [[nodiscard]] ConfigLoadResult ParseConfig(
         std::string_view text,
         const std::filesystem::path& baseDirectory = {},
         std::string_view defaultLogFileName = {});
@@ -61,7 +61,7 @@ namespace UnrealCore::Logging
     // предупреждение добавляется в warnings.
     // Если defaultLogFileName пуст, файл журнала по умолчанию называется
     // <имя_бинарника>.log.
-    [[nodiscard]] LogConfigLoadResult LoadLogConfig(
+    [[nodiscard]] ConfigLoadResult LoadConfig(
         const std::filesystem::path& path = {},
         std::string_view defaultLogFileName = {},
         const std::filesystem::path& relativeLogBase = {});

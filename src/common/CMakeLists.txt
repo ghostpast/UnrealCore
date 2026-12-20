@@ -4,7 +4,7 @@ add_library(common SHARED
         logging/Log.cpp
         logging/LogFormatter.cpp
         logging/LogLevel.cpp
-        logging/LogConfigLoader.cpp
+        config/config.cpp
 
         database/DatabaseFactory.cpp
         database/IDatabaseConnection.cpp

@@ -8,7 +8,7 @@
 #include "database/IDatabaseConnection.h"
 #include "logging/Log.h"
 #include "logging/LogCategory.h"
-#include "logging/LogConfigLoader.h"
+#include "config/config.h"
 #include "revision.h"
 
 #include <memory>
@@ -26,10 +26,11 @@ int main() {
 #endif
 
     using namespace UnrealCore::Logging;
+    using namespace UnrealCore::Config;
 
     // Загружаем конфигурацию (worldserver.conf рядом с exe); при отсутствии файла
     // используются значения по умолчанию.
-    const LogConfigLoadResult configResult = LoadLogConfig();
+    const ConfigLoadResult configResult = LoadConfig();
     if (!Log::Init(configResult.config))
     {
         UC_LOG_ERROR(LogCategory::WorldServer,

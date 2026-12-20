@@ -3,11 +3,13 @@
 * Условия использования указаны в файле LICENSE.md в корне проекта.
 */
 
-#include "logging/LogConfigLoader.h"
+#include "config/config.h"
 
 #include "logging/LogLevel.h"
 
+#include <array>
 #include <charconv>
+#include <cstddef>
 #include <cstdint>
 #include <fstream>
 #include <sstream>
@@ -19,7 +21,7 @@
 #include <unistd.h>
 #endif
 
-namespace UnrealCore::Logging
+namespace UnrealCore::Config
 {
     namespace
     {
@@ -35,6 +37,101 @@ namespace UnrealCore::Logging
             }
             return result;
         }
+
+        // FNV-1a (64 бита): позволяет сопоставлять строковые ключи через switch/case.
+        // Константен, поэтому хеши литералов вычисляются на этапе компиляции.
+        constexpr std::uint64_t KeywordHash(std::string_view text) noexcept
+        {
+            std::uint64_t hash = 14695981039346656037ull;
+            for (const char symbol : text)
+            {
+                hash ^= static_cast<unsigned char>(symbol);
+                hash *= 1099511628211ull;
+            }
+            return hash;
+        }
+
+        // Проверка уникальности хэшей всех ключевых слов, используемых в switch.
+        // Коллизия FNV-1a должна останавливать сборку, а не уводить в чужую ветку.
+        template <std::size_t N>
+        constexpr bool HasUniqueKeywordHashes(const std::array<std::uint64_t, N>& hashes) noexcept
+        {
+            for (std::size_t first = 0; first < N; ++first)
+            {
+                for (std::size_t second = first + 1; second < N; ++second)
+                {
+                    if (hashes[first] == hashes[second])
+                        return false;
+                }
+            }
+            return true;
+        }
+
+        inline constexpr std::array kKeywordHashes{
+            KeywordHash("0"),
+            KeywordHash("1"),
+            KeywordHash("append"),
+            KeywordHash("async"),
+            KeywordHash("auto_reconnect"),
+            KeywordHash("ca_file"),
+            KeywordHash("ca_path"),
+            KeywordHash("categories"),
+            KeywordHash("category"),
+            KeywordHash("cert_file"),
+            KeywordHash("cipher"),
+            KeywordHash("colors"),
+            KeywordHash("connect_attempts"),
+            KeywordHash("connect_retry_delay_seconds"),
+            KeywordHash("connect_timeout_seconds"),
+            KeywordHash("console"),
+            KeywordHash("crl_file"),
+            KeywordHash("database"),
+            KeywordHash("database.ssl"),
+            KeywordHash("dev"),
+            KeywordHash("directory"),
+            KeywordHash("disable"),
+            KeywordHash("enabled"),
+            KeywordHash("false"),
+            KeywordHash("file"),
+            KeywordHash("general"),
+            KeywordHash("host"),
+            KeywordHash("key_file"),
+            KeywordHash("level"),
+            KeywordHash("mariadb"),
+            KeywordHash("max_backups"),
+            KeywordHash("max_size_mb"),
+            KeywordHash("milliseconds"),
+            KeywordHash("mode"),
+            KeywordHash("mssql"),
+            KeywordHash("name"),
+            KeywordHash("no"),
+            KeywordHash("off"),
+            KeywordHash("on"),
+            KeywordHash("password"),
+            KeywordHash("pool_size"),
+            KeywordHash("port"),
+            KeywordHash("postgresql"),
+            KeywordHash("prefer"),
+            KeywordHash("prod"),
+            KeywordHash("require"),
+            KeywordHash("server"),
+            KeywordHash("show_level"),
+            KeywordHash("source_location"),
+            KeywordHash("stderr_for_errors"),
+            KeywordHash("thread_id"),
+            KeywordHash("timestamp"),
+            KeywordHash("true"),
+            KeywordHash("type"),
+            KeywordHash("user"),
+            KeywordHash("verify-ca"),
+            KeywordHash("verify-full"),
+            KeywordHash("verify_ca"),
+            KeywordHash("verify_full"),
+            KeywordHash("yes"),
+        };
+
+        static_assert(HasUniqueKeywordHashes(kKeywordHashes),
+                      "Коллизия хэшей FNV-1a среди ключевых слов конфигурации");
 
         // Убирает пробельные символы с обоих концов строки.
         std::string_view Trim(std::string_view text) noexcept
@@ -94,17 +191,23 @@ namespace UnrealCore::Logging
         bool ParseBool(std::string_view text, bool& result) noexcept
         {
             const std::string lower = ToLower(text);
-            if (lower == "true" || lower == "1" || lower == "yes" || lower == "on")
+            switch (KeywordHash(lower))
             {
+            case KeywordHash("true"):
+            case KeywordHash("1"):
+            case KeywordHash("yes"):
+            case KeywordHash("on"):
                 result = true;
                 return true;
-            }
-            if (lower == "false" || lower == "0" || lower == "no" || lower == "off")
-            {
+            case KeywordHash("false"):
+            case KeywordHash("0"):
+            case KeywordHash("no"):
+            case KeywordHash("off"):
                 result = false;
                 return true;
+            default:
+                return false;
             }
-            return false;
         }
 
         template <typename T>
@@ -125,9 +228,9 @@ namespace UnrealCore::Logging
             return true;
         }
 
-        bool ParseLevel(std::string_view text, LogLevel& result) noexcept
+        bool ParseLevel(std::string_view text, Logging::LogLevel& result) noexcept
         {
-            const auto parsed = ParseLogLevel(Trim(text));
+            const auto parsed = Logging::ParseLogLevel(Trim(text));
             if (!parsed)
                 return false;
 
@@ -138,69 +241,63 @@ namespace UnrealCore::Logging
         bool ParseDatabaseType(std::string_view text, Database::DatabaseType& result) noexcept
         {
             const std::string lower = ToLower(Trim(text));
-            if (lower == "mariadb")
+            switch (KeywordHash(lower))
             {
+            case KeywordHash("mariadb"):
                 result = Database::DatabaseType::MariaDB;
                 return true;
-            }
-            if (lower == "postgresql")
-            {
+            case KeywordHash("postgresql"):
                 result = Database::DatabaseType::PostgreSQL;
                 return true;
-            }
-            if (lower == "mssql")
-            {
+            case KeywordHash("mssql"):
                 result = Database::DatabaseType::MSSQL;
                 return true;
+            default:
+                return false;
             }
-            return false;
         }
 
         bool ParseSslMode(std::string_view text, Database::SslMode& result) noexcept
         {
             const std::string lower = ToLower(Trim(text));
-            if (lower == "disable")
+            switch (KeywordHash(lower))
             {
+            case KeywordHash("disable"):
                 result = Database::SslMode::Disable;
                 return true;
-            }
-            if (lower == "prefer")
-            {
+            case KeywordHash("prefer"):
                 result = Database::SslMode::Prefer;
                 return true;
-            }
-            if (lower == "require")
-            {
+            case KeywordHash("require"):
                 result = Database::SslMode::Require;
                 return true;
-            }
-            if (lower == "verify_ca" || lower == "verify-ca")
-            {
+            case KeywordHash("verify_ca"):
+            case KeywordHash("verify-ca"):
                 result = Database::SslMode::VerifyCA;
                 return true;
-            }
-            if (lower == "verify_full" || lower == "verify-full")
-            {
+            case KeywordHash("verify_full"):
+            case KeywordHash("verify-full"):
                 result = Database::SslMode::VerifyFull;
                 return true;
+            default:
+                return false;
             }
-            return false;
         }
 
         bool ParseServerMode(std::string_view text, ServerMode& result) noexcept
         {
             const std::string lower = ToLower(Trim(text));
-            if (lower == "dev")
+            switch (KeywordHash(lower))
             {
+            case KeywordHash("dev"):
                 result = ServerMode::Dev;
                 return true;
-            }
-            if (lower == "prod")
-            {
+            case KeywordHash("prod"):
                 result = ServerMode::Prod;
                 return true;
+            default:
+                return false;
             }
-            return false;
         }
 
         // Аккумулятор разобранных строковых значений секции [file],
@@ -252,12 +349,12 @@ namespace UnrealCore::Logging
         return executable.empty() ? std::filesystem::path{} : executable.parent_path();
     }
 
-    LogConfigLoadResult ParseLogConfig(std::string_view text,
+    ConfigLoadResult ParseConfig(std::string_view text,
                                        const std::filesystem::path& baseDirectory,
                                        std::string_view defaultLogFileName)
     {
-        LogConfigLoadResult result;
-        result.config = LogConfig{};
+        ConfigLoadResult result;
+        result.config = Logging::LogConfig{};
         result.config.fileEnabled = true;
 
         FileSection file;
@@ -314,7 +411,7 @@ namespace UnrealCore::Logging
                 return false;
             };
 
-            auto applyLevel = [&](LogLevel& target)
+            auto applyLevel = [&](Logging::LogLevel& target)
             {
                 if (ParseLevel(value, target))
                     return true;
@@ -324,20 +421,23 @@ namespace UnrealCore::Logging
                 return false;
             };
 
-            // Секция [categories]: ключ — имя категории, значение — её уровень.
-            if (section == "categories")
+            switch (KeywordHash(section))
             {
-                LogLevel level = LogLevel::Info;
+            // Секция [categories]: ключ — имя категории, значение — её уровень.
+            case KeywordHash("categories"):
+            {
+                Logging::LogLevel level = Logging::LogLevel::Info;
                 if (applyLevel(level))
                     result.config.categoryLevels.emplace(std::string(Trim(line.substr(0, separator))), level);
-                continue;
+                break;
             }
 
-
             // Секция [server]: режим работы сервера.
-            if (section == "server")
+            case KeywordHash("server"):
             {
-                if (key == "mode")
+                switch (KeywordHash(key))
+                {
+                case KeywordHash("mode"):
                 {
                     ServerMode serverMode{};
                     if (ParseServerMode(value, serverMode))
@@ -346,18 +446,23 @@ namespace UnrealCore::Logging
                         warn(static_cast<int>(lineNumber),
                              "некорректное значение для ключа '" + key + "': '" + std::string(value) +
                                  "' (ожидается dev/prod)");
+                    break;
                 }
-                else
+                default:
                     warn(static_cast<int>(lineNumber), "неизвестный ключ в секции [server]: '" + key + "'");
-                continue;
+                    break;
+                }
+                break;
             }
 
             // Секции [database] и [database.ssl]: параметры подключения к СУБД.
-            if (section == "database")
+            case KeywordHash("database"):
             {
                 databaseSectionSeen = true;
 
-                if (key == "type")
+                switch (KeywordHash(key))
+                {
+                case KeywordHash("type"):
                 {
                     if (value.empty())
                     {
@@ -379,10 +484,12 @@ namespace UnrealCore::Logging
                                      "' (ожидается mariadb/postgresql/mssql)");
                         }
                     }
+                    break;
                 }
-                else if (key == "host")
+                case KeywordHash("host"):
                     result.database.host = std::string(value);
-                else if (key == "port")
+                    break;
+                case KeywordHash("port"):
                 {
                     std::uint16_t port = 0;
                     if (ParseUnsigned(value, port))
@@ -391,14 +498,18 @@ namespace UnrealCore::Logging
                         warn(static_cast<int>(lineNumber),
                              "некорректный порт для ключа 'port': '" + std::string(value) +
                                  "' (ожидается число 0..65535, 0 — стандартный порт)");
+                    break;
                 }
-                else if (key == "user")
+                case KeywordHash("user"):
                     result.database.user = std::string(value);
-                else if (key == "password")
+                    break;
+                case KeywordHash("password"):
                     result.database.password = std::string(value);
-                else if (key == "database")
+                    break;
+                case KeywordHash("database"):
                     result.database.database = std::string(value);
-                else if (key == "connect_attempts")
+                    break;
+                case KeywordHash("connect_attempts"):
                 {
                     std::uint32_t attempts = 0;
                     if (ParseUnsigned(value, attempts) && attempts > 0)
@@ -407,44 +518,53 @@ namespace UnrealCore::Logging
                         warn(static_cast<int>(lineNumber),
                              "некорректное число для ключа 'connect_attempts': '" + std::string(value) +
                                  "' (ожидается 1 и выше)");
+                    break;
                 }
-                else if (key == "connect_retry_delay_seconds")
+                case KeywordHash("connect_retry_delay_seconds"):
                 {
                     if (!ParseUnsigned(value, result.database.connectRetryDelaySeconds))
                         warn(static_cast<int>(lineNumber),
                              "некорректное число для ключа 'connect_retry_delay_seconds': '" +
                                  std::string(value) + "'");
+                    break;
                 }
-                else if (key == "auto_reconnect")
+                case KeywordHash("auto_reconnect"):
                 {
                     if (!ParseBool(value, result.database.autoReconnect))
                         warn(static_cast<int>(lineNumber),
                              "некорректное логическое значение для ключа 'auto_reconnect': '" +
                                  std::string(value) + "' (ожидается true/false)");
+                    break;
                 }
-                else if (key == "pool_size")
+                case KeywordHash("pool_size"):
                 {
                     if (!ParseUnsigned(value, result.database.poolSize))
                         warn(static_cast<int>(lineNumber),
                              "некорректное число для ключа 'pool_size': '" + std::string(value) + "'");
+                    break;
                 }
-                else if (key == "connect_timeout_seconds")
+                case KeywordHash("connect_timeout_seconds"):
                 {
                     if (!ParseUnsigned(value, result.database.connectTimeoutSeconds))
                         warn(static_cast<int>(lineNumber),
                              "некорректное число для ключа 'connect_timeout_seconds': '" +
                                  std::string(value) + "'");
+                    break;
                 }
-                else
+                default:
                     warn(static_cast<int>(lineNumber), "неизвестный ключ в секции [database]: '" + key + "'");
-                continue;
+                    break;
+                }
+                break;
             }
 
-            if (section == "database.ssl")
+            case KeywordHash("database.ssl"):
             {
                 databaseSectionSeen = true;
 
-                if (key == "mode")
+                switch (KeywordHash(key))
+                {
+                case KeywordHash("mode"):
                 {
                     Database::SslMode mode{};
                     if (ParseSslMode(value, mode))
@@ -453,71 +573,109 @@ namespace UnrealCore::Logging
                         warn(static_cast<int>(lineNumber),
                              "некорректный режим TLS для ключа 'mode': '" + std::string(value) +
                                  "' (ожидается disable/prefer/require/verify_ca/verify_full)");
+                    break;
                 }
-                else if (key == "ca_file")
+                case KeywordHash("ca_file"):
                     result.database.ssl.caFile = std::string(value);
-                else if (key == "ca_path")
+                    break;
+                case KeywordHash("ca_path"):
                     result.database.ssl.caPath = std::string(value);
-                else if (key == "cert_file")
+                    break;
+                case KeywordHash("cert_file"):
                     result.database.ssl.certFile = std::string(value);
-                else if (key == "key_file")
+                    break;
+                case KeywordHash("key_file"):
                     result.database.ssl.keyFile = std::string(value);
-                else if (key == "cipher")
+                    break;
+                case KeywordHash("cipher"):
                     result.database.ssl.cipher = std::string(value);
-                else if (key == "crl_file")
+                    break;
+                case KeywordHash("crl_file"):
                     result.database.ssl.crlFile = std::string(value);
-                else
+                    break;
+                default:
                     warn(static_cast<int>(lineNumber), "неизвестный ключ в секции [database.ssl]: '" + key + "'");
-                continue;
+                    break;
+                }
+                break;
             }
 
-            if (section == "general")
+            case KeywordHash("general"):
             {
-                if (key == "level")
+                switch (KeywordHash(key))
+                {
+                case KeywordHash("level"):
                     applyLevel(result.config.level);
-                else if (key == "async")
+                    break;
+                case KeywordHash("async"):
                     applyBool(result.config.async);
-                else
+                    break;
+                default:
                     warn(static_cast<int>(lineNumber), "неизвестный ключ в секции [general]: '" + key + "'");
+                    break;
+                }
+                break;
             }
-            else if (section == "console")
+            case KeywordHash("console"):
             {
-                if (key == "enabled")
+                switch (KeywordHash(key))
+                {
+                case KeywordHash("enabled"):
                     applyBool(result.config.consoleEnabled);
-                else if (key == "level")
+                    break;
+                case KeywordHash("level"):
                     applyLevel(result.config.consoleLevel);
-                else if (key == "colors")
+                    break;
+                case KeywordHash("colors"):
                     applyBool(result.config.consoleColors);
-                else if (key == "stderr_for_errors")
+                    break;
+                case KeywordHash("stderr_for_errors"):
                     applyBool(result.config.consoleUseStderrForErrors);
-                else if (key == "timestamp")
+                    break;
+                case KeywordHash("timestamp"):
                     applyBool(result.config.consoleFormat.includeTimestamp);
-                else if (key == "milliseconds")
+                    break;
+                case KeywordHash("milliseconds"):
                     applyBool(result.config.consoleFormat.includeMilliseconds);
-                else if (key == "show_level")
+                    break;
+                case KeywordHash("show_level"):
                     applyBool(result.config.consoleFormat.includeLevel);
-                else if (key == "category")
+                    break;
+                case KeywordHash("category"):
                     applyBool(result.config.consoleFormat.includeCategory);
-                else if (key == "thread_id")
+                    break;
+                case KeywordHash("thread_id"):
                     applyBool(result.config.consoleFormat.includeThreadId);
-                else if (key == "source_location")
+                    break;
+                case KeywordHash("source_location"):
                     applyBool(result.config.consoleFormat.includeSourceLocation);
-                else
+                    break;
+                default:
                     warn(static_cast<int>(lineNumber), "неизвестный ключ в секции [console]: '" + key + "'");
+                    break;
+                }
+                break;
             }
-            else if (section == "file")
+            case KeywordHash("file"):
             {
-                if (key == "enabled")
+                switch (KeywordHash(key))
+                {
+                case KeywordHash("enabled"):
                     applyBool(file.enabled);
-                else if (key == "directory")
+                    break;
+                case KeywordHash("directory"):
                     file.directory = std::string(value);
-                else if (key == "name")
+                    break;
+                case KeywordHash("name"):
                     file.name = std::string(value);
-                else if (key == "level")
+                    break;
+                case KeywordHash("level"):
                     applyLevel(result.config.fileLevel);
-                else if (key == "append")
+                    break;
+                case KeywordHash("append"):
                     applyBool(result.config.fileAppend);
-                else if (key == "max_size_mb")
+                    break;
+                case KeywordHash("max_size_mb"):
                 {
                     std::uintmax_t megabytes = 0;
                     if (ParseUnsigned(value, megabytes))
@@ -525,32 +683,43 @@ namespace UnrealCore::Logging
                     else
                         warn(static_cast<int>(lineNumber),
                              "некорректное число для ключа 'max_size_mb': '" + std::string(value) + "'");
+                    break;
                 }
-                else if (key == "max_backups")
+                case KeywordHash("max_backups"):
                 {
                     if (!ParseUnsigned(value, result.config.maxBackupFiles))
                         warn(static_cast<int>(lineNumber),
                              "некорректное число для ключа 'max_backups': '" + std::string(value) + "'");
+                    break;
                 }
-                else if (key == "timestamp")
+                case KeywordHash("timestamp"):
                     applyBool(result.config.fileFormat.includeTimestamp);
-                else if (key == "milliseconds")
+                    break;
+                case KeywordHash("milliseconds"):
                     applyBool(result.config.fileFormat.includeMilliseconds);
-                else if (key == "show_level")
+                    break;
+                case KeywordHash("show_level"):
                     applyBool(result.config.fileFormat.includeLevel);
-                else if (key == "category")
+                    break;
+                case KeywordHash("category"):
                     applyBool(result.config.fileFormat.includeCategory);
-                else if (key == "thread_id")
+                    break;
+                case KeywordHash("thread_id"):
                     applyBool(result.config.fileFormat.includeThreadId);
-                else if (key == "source_location")
+                    break;
+                case KeywordHash("source_location"):
                     applyBool(result.config.fileFormat.includeSourceLocation);
-                else
+                    break;
+                default:
                     warn(static_cast<int>(lineNumber), "неизвестный ключ в секции [file]: '" + key + "'");
+                    break;
+                }
+                break;
             }
-            else
-            {
+            default:
                 warn(static_cast<int>(lineNumber),
                      "ключ вне известной секции ([" + section + "]): '" + key + "'");
+                break;
             }
         }
 
@@ -611,7 +780,7 @@ namespace UnrealCore::Logging
         return result;
     }
 
-    LogConfigLoadResult LoadLogConfig(const std::filesystem::path& path,
+    ConfigLoadResult LoadConfig(const std::filesystem::path& path,
                                       std::string_view defaultLogFileName,
                                       const std::filesystem::path& relativeLogBase)
     {
@@ -663,8 +832,8 @@ namespace UnrealCore::Logging
 
         if (resolved.empty())
         {
-            LogConfigLoadResult result;
-            result.config = LogConfig{};
+            ConfigLoadResult result;
+            result.config = Logging::LogConfig{};
             result.config.fileEnabled = true;
             result.configPath = path; // если путь задан явно — он и не найден
             result.warnings.push_back(path.empty()
@@ -676,8 +845,8 @@ namespace UnrealCore::Logging
         std::ifstream stream(resolved, std::ios::binary);
         if (!stream.is_open())
         {
-            LogConfigLoadResult result;
-            result.config = LogConfig{};
+            ConfigLoadResult result;
+            result.config = Logging::LogConfig{};
             result.config.fileEnabled = true;
             result.configPath = resolved;
             result.warnings.push_back("не удалось открыть файл конфигурации: " + resolved.string());
@@ -691,7 +860,7 @@ namespace UnrealCore::Logging
             ? resolved.parent_path()
             : relativeLogBase;
 
-        LogConfigLoadResult result = ParseLogConfig(content.str(), base, resolvedLogFileName);
+        ConfigLoadResult result = ParseConfig(content.str(), base, resolvedLogFileName);
         result.configPath = resolved;
         result.loaded = true;
         return result;
