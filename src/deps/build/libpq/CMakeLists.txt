@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 4.4.2)
+cmake_minimum_required(VERSION 4.5.2)
 project(libpq_build C)
 
 set(PG_ROOT ${CMAKE_CURRENT_SOURCE_DIR}/../../libpq)
@@ -106,7 +106,7 @@ foreach(_item
         "HAVE_VISIBILITY_ATTRIBUTE|extern __attribute__((visibility(\"default\"))) int f(void); int f(void){return 0;} int main(void){return f();}")
     string(FIND "${_item}" "|" _sep)
     string(SUBSTRING "${_item}" 0 ${_sep} _v)
-    math(EXPR _sep "${_sep} + 1")
+    math(INCREMENT _sep)
     string(SUBSTRING "${_item}" ${_sep} -1 _src)
     check_c_source_compiles("${_src}" ${_v})
 endforeach()

@@ -4,8 +4,8 @@ C++ проект, использующий систему сборки CMake.
 
 ## Требования
 
-- CMake 4.4.2 или выше
-- Perl (в Windows - Strawberry Perl)
+- CMake 4.5.2 или выше
+- Нативный Perl (в Windows - Strawberry Perl)
 - gperf
 - Компилятор C++ с поддержкой C++23
 - JetBrains Rider

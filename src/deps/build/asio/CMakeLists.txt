@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 4.4.2)
+cmake_minimum_required(VERSION 4.5.2)
 project(asio_build CXX)
 
 set(ASIO_ROOT    ${CMAKE_CURRENT_SOURCE_DIR}/../../asio)

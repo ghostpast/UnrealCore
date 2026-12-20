@@ -130,6 +130,8 @@ if(WIN32)
             "<BINARY_DIR>/src/ctlib${_freetds_cfg_dir}/${CMAKE_IMPORT_LIBRARY_PREFIX}ct${CMAKE_IMPORT_LIBRARY_SUFFIX}")
 endif()
 
+# CMP0225 (CMake 4.5): CONFIGURE_COMMAND по умолчанию сам задаёт
+# CMAKE_INSTALL_PREFIX=<INSTALL_DIR>, явный -D не нужен.
 ExternalProject_Add(freetds_ep
         SOURCE_DIR        "${FREETDS_SRC_DIR}"
         PREFIX            "${FREETDS_PREFIX}"
@@ -139,7 +141,6 @@ ExternalProject_Add(freetds_ep
         PATCH_COMMAND     ""
         CMAKE_GENERATOR   "${CMAKE_GENERATOR}"
         CMAKE_ARGS
-        -DCMAKE_INSTALL_PREFIX=<INSTALL_DIR>
         -DCMAKE_BUILD_TYPE=${_freetds_build_cfg}
         -DCMAKE_C_COMPILER=${CMAKE_C_COMPILER}
         -DCMAKE_MSVC_RUNTIME_LIBRARY=${CMAKE_MSVC_RUNTIME_LIBRARY}
