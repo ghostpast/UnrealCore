@@ -186,8 +186,7 @@ namespace UnrealCore::Logging
 
     void FileAppender::Write(const LogMessage& message)
     {
-        // Простые (plain) сообщения — стартовый баннер — выводятся всегда.
-        if (!message.plain && message.level < m_config.minLevel)
+        if (!ShouldWrite(message))
             return;
 
         const std::string_view line = LogFormatter::FormatCached(message, m_config.format);

@@ -27,5 +27,22 @@ namespace UnrealCore::Logging
 
         // Сбросить внутренние буферы приёмника на устройство вывода.
         virtual void Flush() = 0;
+
+        // Минимальный уровень сообщений, принимаемых приёмником.
+        // Внешним приёмникам достаточно переопределить его (или оставить Trace,
+        // чтобы получать все сообщения); правило про plain учитывается в ShouldWrite.
+        [[nodiscard]] virtual LogLevel MinLevel() const noexcept
+        {
+            return LogLevel::Trace;
+        }
+
+        // Единое правило фильтрации для всех приёмников: простые (plain)
+        // сообщения — стартовый баннер — пишутся всегда, остальные — только
+        // если их уровень не ниже порога приёмника. Вызывается диспетчером
+        // до Write, поэтому наследникам не нужно дублировать это условие.
+        [[nodiscard]] bool ShouldWrite(const LogMessage& message) const noexcept
+        {
+            return message.plain || message.level >= MinLevel();
+        }
     };
 }

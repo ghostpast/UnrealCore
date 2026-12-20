@@ -385,7 +385,10 @@ namespace UnrealCore::Logging
             {
                 std::scoped_lock lock(m_appenderMutex);
                 for (auto& appender : m_appenders)
-                    appender->Write(message);
+                {
+                    if (appender->ShouldWrite(message))
+                        appender->Write(message);
+                }
             }
 
             // Рассылает пачку сообщений, сохраняя их исходный порядок.
@@ -398,7 +401,10 @@ namespace UnrealCore::Logging
                 for (const auto& message : batch)
                 {
                     for (auto& appender : m_appenders)
-                        appender->Write(message);
+                    {
+                        if (appender->ShouldWrite(message))
+                            appender->Write(message);
+                    }
                 }
             }
 

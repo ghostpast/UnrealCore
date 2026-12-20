@@ -48,6 +48,9 @@ namespace UnrealCore::Logging
         // Сбрасывает буфер ofstream на диск.
         void Flush() override;
 
+        // Минимальный уровень файлового приёмника.
+        [[nodiscard]] LogLevel MinLevel() const noexcept override { return m_config.minLevel; }
+
         // Возвращает true, если файл журнала успешно открыт.
         [[nodiscard]] bool IsOpen() const;
 

@@ -43,6 +43,9 @@ namespace UnrealCore::Logging
         // Сбрасывает буферы stdout и stderr.
         void Flush() override;
 
+        // Минимальный уровень консольного приёмника.
+        [[nodiscard]] LogLevel MinLevel() const noexcept override { return m_config.minLevel; }
+
         // Возвращает true, если цветовой вывод включён хотя бы для одного потока.
         [[nodiscard]] bool ColorsEnabled() const noexcept
         {
