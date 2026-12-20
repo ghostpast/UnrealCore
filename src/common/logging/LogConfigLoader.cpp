@@ -64,6 +64,33 @@ namespace UnrealCore::Logging
             return text;
         }
 
+        // Отсекает хвостовой комментарий («# ...» или «; ...») после значения.
+        // Знак комментария учитывается только вне кавычек и отделённый пробелом
+        // или табуляцией — чтобы не испортить путь вроде D:/logs#1.
+        std::string_view StripInlineComment(std::string_view text) noexcept
+        {
+            std::size_t index = 0;
+            if (!text.empty() && (text.front() == '"' || text.front() == '\''))
+            {
+                const char quote = text.front();
+                const std::size_t closing = text.find(quote, 1);
+                if (closing == std::string_view::npos)
+                    return text; // незакрытая кавычка — оставляем значение как есть
+                index = closing + 1;
+            }
+
+            for (; index < text.size(); ++index)
+            {
+                const char symbol = text[index];
+                if (symbol != '#' && symbol != ';')
+                    continue;
+                if (index > 0 && text[index - 1] != ' ' && text[index - 1] != '\t')
+                    continue;
+                return text.substr(0, index);
+            }
+            return text;
+        }
+
         bool ParseBool(std::string_view text, bool& result) noexcept
         {
             const std::string lower = ToLower(text);
@@ -204,7 +231,8 @@ namespace UnrealCore::Logging
             }
 
             const std::string key = ToLower(Trim(line.substr(0, separator)));
-            const std::string_view value = Unquote(Trim(line.substr(separator + 1)));
+            const std::string_view value =
+                Unquote(Trim(StripInlineComment(Trim(line.substr(separator + 1)))));
 
             auto applyBool = [&](bool& target)
             {
