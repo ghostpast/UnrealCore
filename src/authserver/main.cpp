@@ -34,11 +34,11 @@ int main() {
     for (const std::string& warning : configResult.warnings)
         UC_LOG_WARN(LogCategory::AuthServer, "{}", warning);
 
-    UC_LOG_INFO(LogCategory::AuthServer, "UnrealCore AuthServer");
-    UC_LOG_INFO(LogCategory::AuthServer, "Revision: {}", REVISION_ID);
-    UC_LOG_INFO(LogCategory::AuthServer, "Branch:   {}", REVISION_BRANCH);
-    UC_LOG_INFO(LogCategory::AuthServer, "Date:     {}", REVISION_DATE);
-    UC_LOG_INFO(LogCategory::AuthServer, "Built:    {}", REVISION_TIME);
+    UC_LOG_PLAIN(LogCategory::AuthServer, "UnrealCore AuthServer");
+    UC_LOG_PLAIN(LogCategory::AuthServer, "Revision: {}", REVISION_ID);
+    UC_LOG_PLAIN(LogCategory::AuthServer, "Branch:   {}", REVISION_BRANCH);
+    UC_LOG_PLAIN(LogCategory::AuthServer, "Date:     {}", REVISION_DATE);
+    UC_LOG_PLAIN(LogCategory::AuthServer, "Built:    {}", REVISION_TIME);
 
     asio::io_context io_context;
 
@@ -49,7 +49,7 @@ int main() {
         io_context.stop();
     });
 
-    UC_LOG_INFO(LogCategory::AuthServer, "Для остановки нажмите Ctrl+C.");
+    UC_LOG_PLAIN(LogCategory::AuthServer, "Для остановки нажмите Ctrl+C.");
 
     io_context.run(); // блокирует поток, пока io_context не остановлен
 

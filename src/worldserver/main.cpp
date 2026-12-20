@@ -34,11 +34,11 @@ int main() {
     for (const std::string& warning : configResult.warnings)
         UC_LOG_WARN(LogCategory::WorldServer, "{}", warning);
 
-    UC_LOG_INFO(LogCategory::WorldServer, "UnrealCore WorldServer");
-    UC_LOG_INFO(LogCategory::WorldServer, "Revision: {}", REVISION_ID);
-    UC_LOG_INFO(LogCategory::WorldServer, "Branch:   {}", REVISION_BRANCH);
-    UC_LOG_INFO(LogCategory::WorldServer, "Date:     {}", REVISION_DATE);
-    UC_LOG_INFO(LogCategory::WorldServer, "Built:    {}", REVISION_TIME);
+    UC_LOG_PLAIN(LogCategory::WorldServer, "UnrealCore WorldServer");
+    UC_LOG_PLAIN(LogCategory::WorldServer, "Revision: {}", REVISION_ID);
+    UC_LOG_PLAIN(LogCategory::WorldServer, "Branch:   {}", REVISION_BRANCH);
+    UC_LOG_PLAIN(LogCategory::WorldServer, "Date:     {}", REVISION_DATE);
+    UC_LOG_PLAIN(LogCategory::WorldServer, "Built:    {}", REVISION_TIME);
 
     asio::io_context io_context;
 
@@ -49,7 +49,7 @@ int main() {
         io_context.stop();
     });
 
-    UC_LOG_INFO(LogCategory::WorldServer, "Для остановки нажмите Ctrl+C.");
+    UC_LOG_PLAIN(LogCategory::WorldServer, "Для остановки нажмите Ctrl+C.");
 
     io_context.run(); // блокирует поток, пока io_context не остановлен
 

@@ -96,6 +96,31 @@ namespace UnrealCore::Logging
             WriteMessage(std::move(message));
         }
 
+        // Записывает информационное сообщение без «[УРОВЕНЬ] [категория] [tid:...]»
+        // в префиксе (для стартового баннера и подобных строк). Время и источник —
+        // по настройкам приёмника, а уровень Info и категория по-прежнему участвуют
+        // в фильтрации.
+        template <typename... Args>
+        static void WritePlain(std::string_view category,
+                               std::source_location location,
+                               fmt::format_string<Args...> format,
+                               Args&&... args)
+        {
+            if (!IsEnabled(LogLevel::Info, category))
+                return;
+
+            LogMessage message;
+            message.level = LogLevel::Info;
+            message.category = std::string(category);
+            message.time = std::chrono::system_clock::now();
+            message.threadId = std::this_thread::get_id();
+            message.nativeThreadId = CurrentThreadId();
+            message.location = location;
+            message.plain = true;
+            message.text = fmt::format(format, std::forward<Args>(args)...);
+            WriteMessage(std::move(message));
+        }
+
         // Форматирование строкой, известной только во время выполнения
         // (без проверки на этапе компиляции).
         static void WriteRuntime(LogLevel level,
@@ -133,3 +158,7 @@ namespace UnrealCore::Logging
 
 #define UC_LOG_FATAL(category, ...) \
     UC_LOG(::UnrealCore::Logging::LogLevel::Fatal, (category), __VA_ARGS__)
+
+// Информационная строка без «[INFO] [категория]» в префиксе.
+#define UC_LOG_PLAIN(category, ...) \
+    ::UnrealCore::Logging::Log::WritePlain((category), ::std::source_location::current(), __VA_ARGS__)

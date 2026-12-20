@@ -84,17 +84,21 @@ namespace UnrealCore::Logging
                            FormatTimestamp(message.time, options.includeMilliseconds));
         }
 
-        if (options.includeLevel)
+        // Для «простых» сообщений (plain) уровень и категория не выводятся.
+        if (!message.plain)
         {
-            fmt::format_to(std::back_inserter(result), "[{}] ", ToString(message.level));
+            if (options.includeLevel)
+            {
+                fmt::format_to(std::back_inserter(result), "[{}] ", ToString(message.level));
+            }
+
+            if (options.includeCategory && !message.category.empty())
+            {
+                fmt::format_to(std::back_inserter(result), "[{}] ", message.category);
+            }
         }
 
-        if (options.includeCategory && !message.category.empty())
-        {
-            fmt::format_to(std::back_inserter(result), "[{}] ", message.category);
-        }
-
-        if (options.includeThreadId)
+        if (options.includeThreadId && !message.plain)
         {
             // Выводим системный TID потока, если он известен (Windows/Linux).
             // Для вручную созданных сообщений без TID используем хэш std::thread::id.
