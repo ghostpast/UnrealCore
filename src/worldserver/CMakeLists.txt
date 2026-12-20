@@ -8,13 +8,9 @@ add_custom_command(TARGET worldserver POST_BUILD
         $<TARGET_FILE:freetds_ct>
         $<TARGET_FILE_DIR:worldserver>
 )
-
-# Шаблон конфигурации логирования копируется рядом с бинарником под именем
-# worldserver.conf (если файла ещё нет, ручные правки не перезаписываются).
-add_custom_command(TARGET worldserver POST_BUILD
-        COMMAND ${CMAKE_COMMAND}
-                -DSRC=${CMAKE_SOURCE_DIR}/src/common/logging/worldserver.conf
-                -DDST=$<TARGET_FILE_DIR:worldserver>/worldserver.conf
-                -P ${CMAKE_SOURCE_DIR}/src/common/logging/CopyConfigIfMissing.cmake
-        COMMENT "Копирование шаблона worldserver.conf в bin (если файла ещё нет)"
-        VERBATIM)
+# Шаблон конфигурации логирования копируется в bin под именем worldserver.conf,
+# только если файла ещё нет (ручные правки не перезаписываются).
+file(MAKE_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
+if(NOT EXISTS ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/worldserver.conf)
+    file(COPY_FILE ${CMAKE_CURRENT_SOURCE_DIR}/worldserver.conf ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/worldserver.conf)
+endif()
