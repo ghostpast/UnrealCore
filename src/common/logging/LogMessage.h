@@ -27,7 +27,7 @@ namespace UnrealCore::Logging
         std::uint64_t nativeThreadId{0};              // системный TID (Windows/Linux)
         std::source_location location{};              // файл и строка вызова
         std::string text;                             // отформатированный текст
-        bool plain{false};                            // не выводить «[УРОВЕНЬ] [категория] [tid:...]» в префиксе
+        bool plain{false};                            // без «[УРОВЕНЬ] [категория] [tid:...]», мимо фильтров уровня
 
         // Кэш последней отформатированной строки журнала. Позволяет нескольким
         // приёмникам с одинаковыми LogFormatOptions переиспользовать результат

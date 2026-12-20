@@ -98,17 +98,15 @@ namespace UnrealCore::Logging
 
         // Записывает информационное сообщение без «[УРОВЕНЬ] [категория] [tid:...]»
         // в префиксе (для стартового баннера и подобных строк). Время и источник —
-        // по настройкам приёмника, а уровень Info и категория по-прежнему участвуют
-        // в фильтрации.
+        // по настройкам приёмника. Такие сообщения выводятся всегда, независимо
+        // от общего уровня и порогов приёмников: баннер с ревизией нужен и при
+        // диагностическом уровне Warn/Error.
         template <typename... Args>
         static void WritePlain(std::string_view category,
                                std::source_location location,
                                fmt::format_string<Args...> format,
                                Args&&... args)
         {
-            if (!IsEnabled(LogLevel::Info, category))
-                return;
-
             LogMessage message;
             message.level = LogLevel::Info;
             message.category = std::string(category);
