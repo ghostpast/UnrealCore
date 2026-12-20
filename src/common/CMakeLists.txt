@@ -29,10 +29,10 @@ set(WITH_CURL OFF CACHE BOOL "" FORCE)
 set(WITH_ICONV OFF CACHE BOOL "" FORCE)
 set(WITH_DOCS OFF CACHE BOOL "" FORCE)
 
-# --- OpenSSL (src/build-deps/openssl) ---
-# Пути и версия заданы в src/build-deps/openssl/CMakeLists.txt.
+# --- OpenSSL (src/deps/build/openssl) ---
+# Пути и версия заданы в src/deps/build/openssl/CMakeLists.txt.
 if(NOT OPENSSL_INSTALL_DIR)
-    message(FATAL_ERROR "OpenSSL: не задан OPENSSL_INSTALL_DIR (проверьте add_subdirectory(src/build-deps/openssl))")
+    message(FATAL_ERROR "OpenSSL: не задан OPENSSL_INSTALL_DIR (проверьте add_subdirectory(src/deps/build/openssl))")
 endif()
 set(OPENSSL_FOUND TRUE)
 set(OPENSSL_INCLUDE_DIR "${OPENSSL_INSTALL_DIR}/include")
@@ -80,7 +80,7 @@ target_include_directories(common PUBLIC
 )
 
 # Клиентские библиотеки СУБД и остальные зависимости берутся из целей,
-# созданных CMake-файлами в src/build-deps/ и подмодулей.
+# созданных CMake-файлами в src/deps/build/ и подмодулей.
 target_link_libraries(common PUBLIC
         libmariadb
         libpq

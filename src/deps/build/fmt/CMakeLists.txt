@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 4.4.2)
 project(fmt_build CXX)
 
-set(FMT_ROOT ${CMAKE_CURRENT_SOURCE_DIR}/../../deps/fmt)
+set(FMT_ROOT ${CMAKE_CURRENT_SOURCE_DIR}/../../fmt)
 
 if(NOT EXISTS ${FMT_ROOT}/CMakeLists.txt OR
    NOT EXISTS ${FMT_ROOT}/include/fmt/format.h)

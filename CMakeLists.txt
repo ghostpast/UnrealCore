@@ -68,11 +68,11 @@ configure_file(
 )
 # --- конец генерации ---
 
-add_subdirectory(src/build-deps/openssl)
-add_subdirectory(src/build-deps/libpq)
-add_subdirectory(src/build-deps/freetds)
-add_subdirectory(src/build-deps/asio)
-add_subdirectory(src/build-deps/fmt)
+add_subdirectory(src/deps/build/openssl)
+add_subdirectory(src/deps/build/libpq)
+add_subdirectory(src/deps/build/freetds)
+add_subdirectory(src/deps/build/asio)
+add_subdirectory(src/deps/build/fmt)
 add_subdirectory(src/common)
 add_subdirectory(src/authserver)
 add_subdirectory(src/worldserver)

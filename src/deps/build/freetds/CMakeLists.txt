@@ -4,7 +4,7 @@ set(FREETDS_SRC_DIR "${CMAKE_SOURCE_DIR}/src/deps/freetds")
 set(FREETDS_PREFIX  "${CMAKE_CURRENT_BINARY_DIR}/ep")
 set(FREETDS_INSTALL "${CMAKE_CURRENT_BINARY_DIR}/install")
 
-# OpenSSL из src/build-deps/openssl.
+# OpenSSL из src/deps/build/openssl.
 if(WIN32)
     set(_freetds_openssl_ssl    "${OPENSSL_INSTALL_DIR}/lib/libssl.lib")
     set(_freetds_openssl_crypto "${OPENSSL_INSTALL_DIR}/lib/libcrypto.lib")

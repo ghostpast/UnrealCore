@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 4.4.2)
 project(asio_build CXX)
 
-set(ASIO_ROOT    ${CMAKE_CURRENT_SOURCE_DIR}/../../deps/asio)
+set(ASIO_ROOT    ${CMAKE_CURRENT_SOURCE_DIR}/../../asio)
 set(ASIO_INCLUDE ${ASIO_ROOT}/include)
 
 if(NOT EXISTS ${ASIO_INCLUDE}/asio.hpp OR
