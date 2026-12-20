@@ -27,28 +27,83 @@ if(NOT EXISTS "${FREETDS_SRC_DIR}/configure.ac")
 endif()
 
 # --- Perl: нужен для генерации src/replacements/iconv_charsets.h ---
+# Под Windows FreeTDS требует нативный Perl (Strawberry Perl);
+# Perl из Git for Windows (Cygwin) не подходит.
 if(WIN32)
-    get_filename_component(_git_root
-            "[HKEY_LOCAL_MACHINE\\SOFTWARE\\GitForWindows;InstallPath]"
-            ABSOLUTE CACHE)
-    set(_perl_hints
-            "${_git_root}/usr/bin"
-            "$ENV{ProgramFiles}/Git/usr/bin"
-            "$ENV{LOCALAPPDATA}/Programs/Git/usr/bin"
-            "C:/Strawberry/perl/bin"
-            "D:/Strawberry/perl/bin")
-endif()
+    set(_freetds_native_perl "")
 
-find_program(FREETDS_PERL NAMES perl HINTS ${_perl_hints})
+    # Уже заданный (кэш или -DFREETDS_PERL) оставляем, только если он нативный.
+    if(FREETDS_PERL AND EXISTS "${FREETDS_PERL}")
+        execute_process(
+                COMMAND "${FREETDS_PERL}" -e "print $^O"
+                OUTPUT_VARIABLE _freetds_cached_perl_os
+                OUTPUT_STRIP_TRAILING_WHITESPACE
+                ERROR_QUIET)
+        if(_freetds_cached_perl_os STREQUAL "MSWin32")
+            set(_freetds_native_perl "${FREETDS_PERL}")
+        endif()
+    endif()
+
+    # Иначе перебираем все perl из PATH и берём первый нативный.
+    if(NOT _freetds_native_perl)
+        execute_process(
+                COMMAND where perl
+                OUTPUT_VARIABLE _freetds_perl_candidates
+                OUTPUT_STRIP_TRAILING_WHITESPACE
+                RESULT_VARIABLE _freetds_where_rc
+                ERROR_QUIET)
+        if(_freetds_where_rc EQUAL 0)
+            string(REPLACE "\r" "" _freetds_perl_candidates "${_freetds_perl_candidates}")
+            string(REPLACE "\n" ";" _freetds_perl_candidates "${_freetds_perl_candidates}")
+            foreach(_cand IN LISTS _freetds_perl_candidates)
+                if(NOT _cand OR NOT EXISTS "${_cand}")
+                    continue()
+                endif()
+                execute_process(
+                        COMMAND "${_cand}" -e "print $^O"
+                        OUTPUT_VARIABLE _cand_os
+                        OUTPUT_STRIP_TRAILING_WHITESPACE
+                        ERROR_QUIET)
+                if(_cand_os STREQUAL "MSWin32")
+                    set(_freetds_native_perl "${_cand}")
+                    break()
+                endif()
+            endforeach()
+        endif()
+    endif()
+
+    if(_freetds_native_perl)
+        set(FREETDS_PERL "${_freetds_native_perl}" CACHE FILEPATH "Perl для сборки FreeTDS" FORCE)
+    else()
+        unset(FREETDS_PERL CACHE)
+        unset(FREETDS_PERL)
+    endif()
+else()
+    find_program(FREETDS_PERL NAMES perl)
+endif()
 
 if(NOT FREETDS_PERL)
     message(FATAL_ERROR
-            "Perl не найден — он нужен FreeTDS для генерации iconv_charsets.h.\n"
-            "  Windows: установить Strawberry Perl (strawberryperl.com) либо Git for Windows.\n"
+            "Нативный Perl не найден — он нужен FreeTDS для генерации iconv_charsets.h.\n"
+            "  Windows: установить Strawberry Perl (strawberryperl.com) и добавить в PATH.\n"
             "  Linux:   apt install perl / dnf install perl\n"
             "Либо задать вручную: -DFREETDS_PERL=<путь к perl>")
 endif()
 message(STATUS "FreeTDS: perl = ${FREETDS_PERL}")
+
+if(WIN32)
+    execute_process(
+            COMMAND ${FREETDS_PERL} -e "print $^O"
+            OUTPUT_VARIABLE _freetds_perl_os
+            OUTPUT_STRIP_TRAILING_WHITESPACE
+            ERROR_QUIET)
+    if(NOT _freetds_perl_os STREQUAL "MSWin32")
+        message(FATAL_ERROR
+                "FreeTDS: для сборки под Windows нужен нативный Perl (Strawberry Perl), "
+                "а выбран ${FREETDS_PERL} (${_freetds_perl_os}).\n"
+                "Установите Strawberry Perl либо задайте -DFREETDS_PERL=<путь к нативному perl>")
+    endif()
+endif()
 
 find_program(FREETDS_GPERF NAMES gperf)
 if(NOT FREETDS_GPERF)
