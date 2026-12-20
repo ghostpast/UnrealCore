@@ -23,6 +23,7 @@ namespace UnrealCore::Database
         bool Connect(const DatabaseConfig& config) override;
         void Disconnect() override;
         bool IsConnected() const override;
+        std::uint16_t GetDefaultPort() const noexcept override;
 
         std::uint64_t Execute(const std::string& query) override;
         std::unique_ptr<IDatabaseResult> Query(const std::string& query) override;
@@ -41,6 +42,12 @@ namespace UnrealCore::Database
 
         // Закрывает дескриптор после неудачного Connect и запоминает причину.
         bool FailConnect(std::string error);
+
+        // Проверяет соединение и при необходимости восстанавливает его.
+        bool EnsureConnected();
+
+        // Помечает соединение потерянным при сетевой ошибке клиента.
+        void UpdateConnectionStateAfterError() noexcept;
 
         MYSQL* m_handle;
         bool m_connected;

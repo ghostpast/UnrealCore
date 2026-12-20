@@ -5,6 +5,7 @@
 
 #pragma once
 
+#include "database/DatabaseConfig.h"
 #include "logging/LogConfig.h"
 
 #include <filesystem>
@@ -14,10 +15,19 @@
 
 namespace UnrealCore::Logging
 {
-    // Результат загрузки конфигурации логирования из файла.
+    // Режим работы сервера.
+    enum class ServerMode
+    {
+        Dev,   // при незаполненном типе СУБД сервер продолжает работу без СУБД
+        Prod   // отсутствие выбранного типа СУБД — ошибка запуска
+    };
+
+    // Результат загрузки конфигурации бинарника из файла (логирование и СУБД).
     struct LogConfigLoadResult
     {
-        LogConfig config;                   // итоговая конфигурация (умолчания + файл)
+        LogConfig config;                   // конфигурация логирования (умолчания + файл)
+        Database::DatabaseConfig database;  // параметры подключения к выбранной СУБД
+        ServerMode mode{ServerMode::Prod};  // режим работы (секция [server], ключ mode)
         std::vector<std::string> warnings;  // предупреждения о некорректных строках/ключах
         std::filesystem::path configPath;   // путь к используемому файлу (пусто, если не найден)
         std::filesystem::path logFilePath;  // итоговый путь к файлу журнала (пусто, если файл выключен)
@@ -29,6 +39,8 @@ namespace UnrealCore::Logging
     [[nodiscard]] std::filesystem::path ExecutableDirectory();
 
     // Разбирает текст конфигурации (формат INI-подобный, см. authserver.conf/worldserver.conf).
+    // Помимо секций системы логирования учитываются секции [server], [database] и
+    // [database.ssl] с параметрами подключения к СУБД.
     // baseDirectory — каталог, от которого отсчитывается относительный
     // file.directory; empty — использовать каталог исполняемого файла.
     // defaultLogFileName — имя файла журнала, если ключ file.name пуст.

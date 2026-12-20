@@ -32,4 +32,30 @@ namespace UnrealCore::Database
                      "Неизвестный тип СУБД: {}", static_cast<int>(type));
         return nullptr;
     }
+
+    std::unique_ptr<IDatabaseConnection> DatabaseFactory::CreateAndConnect(
+        const DatabaseConfig& config, std::string& lastError)
+    {
+        if (!config.type.has_value())
+        {
+            lastError = "тип СУБД не выбран";
+            return nullptr;
+        }
+
+        auto connection = Create(*config.type);
+        if (connection == nullptr)
+        {
+            lastError = "неизвестный тип СУБД";
+            return nullptr;
+        }
+
+        if (connection->ConnectWithRetries(config))
+        {
+            lastError.clear();
+            return connection;
+        }
+
+        lastError = connection->GetLastError();
+        return nullptr;
+    }
 }

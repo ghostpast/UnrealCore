@@ -24,6 +24,7 @@ namespace UnrealCore::Database
     bool MsSqlConnection::Connect(const DatabaseConfig& config)
     {
         Disconnect();
+        RememberConfig(config);
 
         // CT-Library не принимает TLS-параметры через API: шифрование задаётся
         // в freetds.conf. Чтобы не создать ложное ощущение защиты, режимы,
@@ -36,8 +37,13 @@ namespace UnrealCore::Database
             return false;
         }
 
+        const std::uint16_t port = config.port != 0 ? config.port : GetDefaultPort();
+
+        DatabaseConfig effectiveConfig = config;
+        effectiveConfig.port = port;
+
         auto session = std::make_shared<MsSqlSession>();
-        if (!session->Open(config))
+        if (!session->Open(effectiveConfig))
         {
             _lastError = session->GetLastError();
             return false;
@@ -48,7 +54,7 @@ namespace UnrealCore::Database
         _inTransaction = false;
         UC_LOG_INFO(Logging::LogCategory::Database,
                     "MSSQL: подключение установлено ({}:{}, база '{}', пользователь '{}')",
-                    config.host, config.port, config.database, config.user);
+                    config.host, port, config.database, config.user);
         return true;
     }
 
@@ -70,13 +76,21 @@ namespace UnrealCore::Database
         return _session != nullptr && _session->IsAlive();
     }
 
+    std::uint16_t MsSqlConnection::GetDefaultPort() const noexcept
+    {
+        return 1433;
+    }
+
     bool MsSqlConnection::EnsureConnected()
     {
-        if (IsConnected())
+        if (EnsureUsable())
             return true;
 
-        _lastError = "MsSqlConnection: соединение не установлено";
-        UC_LOG_WARN(Logging::LogCategory::Database, "MSSQL: попытка выполнить операцию без подключения");
+        if (_lastError.empty())
+            _lastError = "MsSqlConnection: соединение не установлено";
+
+        UC_LOG_WARN(Logging::LogCategory::Database,
+                    "MSSQL: попытка выполнить операцию без подключения: {}", _lastError);
         return false;
     }
 

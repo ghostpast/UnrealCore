@@ -28,6 +28,7 @@ namespace UnrealCore::Database
         bool Connect(const DatabaseConfig& config) override;
         void Disconnect() override;
         bool IsConnected() const override;
+        std::uint16_t GetDefaultPort() const noexcept override;
 
         std::uint64_t Execute(const std::string& query) override;
         std::unique_ptr<IDatabaseResult> Query(const std::string& query) override;

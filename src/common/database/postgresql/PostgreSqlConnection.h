@@ -23,6 +23,7 @@ namespace UnrealCore::Database
         bool Connect(const DatabaseConfig& config) override;
         void Disconnect() override;
         bool IsConnected() const override;
+        std::uint16_t GetDefaultPort() const noexcept override;
 
         std::uint64_t Execute(const std::string& query) override;
         std::unique_ptr<IDatabaseResult> Query(const std::string& query) override;
@@ -41,7 +42,10 @@ namespace UnrealCore::Database
         // Экранирует значение для строки подключения (формат key='value').
         static std::string EscapeConnectionValue(const std::string& value);
 
-        static std::string BuildConnectionString(const DatabaseConfig& config);
+        static std::string BuildConnectionString(const DatabaseConfig& config, std::uint16_t port);
+
+        // Проверяет соединение и при необходимости восстанавливает его.
+        bool EnsureConnected();
 
         PGconn* _connection{nullptr};
         mutable std::string _lastError;

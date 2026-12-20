@@ -135,6 +135,74 @@ namespace UnrealCore::Logging
             return true;
         }
 
+        bool ParseDatabaseType(std::string_view text, Database::DatabaseType& result) noexcept
+        {
+            const std::string lower = ToLower(Trim(text));
+            if (lower == "mariadb")
+            {
+                result = Database::DatabaseType::MariaDB;
+                return true;
+            }
+            if (lower == "postgresql")
+            {
+                result = Database::DatabaseType::PostgreSQL;
+                return true;
+            }
+            if (lower == "mssql")
+            {
+                result = Database::DatabaseType::MSSQL;
+                return true;
+            }
+            return false;
+        }
+
+        bool ParseSslMode(std::string_view text, Database::SslMode& result) noexcept
+        {
+            const std::string lower = ToLower(Trim(text));
+            if (lower == "disable")
+            {
+                result = Database::SslMode::Disable;
+                return true;
+            }
+            if (lower == "prefer")
+            {
+                result = Database::SslMode::Prefer;
+                return true;
+            }
+            if (lower == "require")
+            {
+                result = Database::SslMode::Require;
+                return true;
+            }
+            if (lower == "verify_ca" || lower == "verify-ca")
+            {
+                result = Database::SslMode::VerifyCA;
+                return true;
+            }
+            if (lower == "verify_full" || lower == "verify-full")
+            {
+                result = Database::SslMode::VerifyFull;
+                return true;
+            }
+            return false;
+        }
+
+        bool ParseServerMode(std::string_view text, ServerMode& result) noexcept
+        {
+            const std::string lower = ToLower(Trim(text));
+            if (lower == "dev")
+            {
+                result = ServerMode::Dev;
+                return true;
+            }
+            if (lower == "prod")
+            {
+                result = ServerMode::Prod;
+                return true;
+            }
+            return false;
+        }
+
         // Аккумулятор разобранных строковых значений секции [file],
         // из которых после разбора собирается итоговый путь к журналу.
         struct FileSection
@@ -194,10 +262,12 @@ namespace UnrealCore::Logging
 
         FileSection file;
         std::string section; // текущая секция в нижнем регистре
+        bool databaseSectionSeen = false;
+        bool databaseTypeSpecified = false;
 
         const auto warn = [&result](int lineNumber, const std::string& message)
         {
-            result.warnings.push_back("конфигурация логирования, строка " + std::to_string(lineNumber) +
+            result.warnings.push_back("конфигурация, строка " + std::to_string(lineNumber) +
                                       ": " + message);
         };
 
@@ -260,6 +330,144 @@ namespace UnrealCore::Logging
                 LogLevel level = LogLevel::Info;
                 if (applyLevel(level))
                     result.config.categoryLevels.emplace(std::string(Trim(line.substr(0, separator))), level);
+                continue;
+            }
+
+
+            // Секция [server]: режим работы сервера.
+            if (section == "server")
+            {
+                if (key == "mode")
+                {
+                    ServerMode serverMode{};
+                    if (ParseServerMode(value, serverMode))
+                        result.mode = serverMode;
+                    else
+                        warn(static_cast<int>(lineNumber),
+                             "некорректное значение для ключа '" + key + "': '" + std::string(value) +
+                                 "' (ожидается dev/prod)");
+                }
+                else
+                    warn(static_cast<int>(lineNumber), "неизвестный ключ в секции [server]: '" + key + "'");
+                continue;
+            }
+
+            // Секции [database] и [database.ssl]: параметры подключения к СУБД.
+            if (section == "database")
+            {
+                databaseSectionSeen = true;
+
+                if (key == "type")
+                {
+                    if (value.empty())
+                    {
+                        result.database.type.reset();
+                        databaseTypeSpecified = false;
+                    }
+                    else
+                    {
+                        Database::DatabaseType type{};
+                        if (ParseDatabaseType(value, type))
+                        {
+                            result.database.type = type;
+                            databaseTypeSpecified = true;
+                        }
+                        else
+                        {
+                            warn(static_cast<int>(lineNumber),
+                                 "некорректный тип СУБД для ключа 'type': '" + std::string(value) +
+                                     "' (ожидается mariadb/postgresql/mssql)");
+                        }
+                    }
+                }
+                else if (key == "host")
+                    result.database.host = std::string(value);
+                else if (key == "port")
+                {
+                    std::uint16_t port = 0;
+                    if (ParseUnsigned(value, port))
+                        result.database.port = port;
+                    else
+                        warn(static_cast<int>(lineNumber),
+                             "некорректный порт для ключа 'port': '" + std::string(value) +
+                                 "' (ожидается число 0..65535, 0 — стандартный порт)");
+                }
+                else if (key == "user")
+                    result.database.user = std::string(value);
+                else if (key == "password")
+                    result.database.password = std::string(value);
+                else if (key == "database")
+                    result.database.database = std::string(value);
+                else if (key == "connect_attempts")
+                {
+                    std::uint32_t attempts = 0;
+                    if (ParseUnsigned(value, attempts) && attempts > 0)
+                        result.database.connectAttempts = attempts;
+                    else
+                        warn(static_cast<int>(lineNumber),
+                             "некорректное число для ключа 'connect_attempts': '" + std::string(value) +
+                                 "' (ожидается 1 и выше)");
+                }
+                else if (key == "connect_retry_delay_seconds")
+                {
+                    if (!ParseUnsigned(value, result.database.connectRetryDelaySeconds))
+                        warn(static_cast<int>(lineNumber),
+                             "некорректное число для ключа 'connect_retry_delay_seconds': '" +
+                                 std::string(value) + "'");
+                }
+                else if (key == "auto_reconnect")
+                {
+                    if (!ParseBool(value, result.database.autoReconnect))
+                        warn(static_cast<int>(lineNumber),
+                             "некорректное логическое значение для ключа 'auto_reconnect': '" +
+                                 std::string(value) + "' (ожидается true/false)");
+                }
+                else if (key == "pool_size")
+                {
+                    if (!ParseUnsigned(value, result.database.poolSize))
+                        warn(static_cast<int>(lineNumber),
+                             "некорректное число для ключа 'pool_size': '" + std::string(value) + "'");
+                }
+                else if (key == "connect_timeout_seconds")
+                {
+                    if (!ParseUnsigned(value, result.database.connectTimeoutSeconds))
+                        warn(static_cast<int>(lineNumber),
+                             "некорректное число для ключа 'connect_timeout_seconds': '" +
+                                 std::string(value) + "'");
+                }
+                else
+                    warn(static_cast<int>(lineNumber), "неизвестный ключ в секции [database]: '" + key + "'");
+                continue;
+            }
+
+            if (section == "database.ssl")
+            {
+                databaseSectionSeen = true;
+
+                if (key == "mode")
+                {
+                    Database::SslMode mode{};
+                    if (ParseSslMode(value, mode))
+                        result.database.ssl.mode = mode;
+                    else
+                        warn(static_cast<int>(lineNumber),
+                             "некорректный режим TLS для ключа 'mode': '" + std::string(value) +
+                                 "' (ожидается disable/prefer/require/verify_ca/verify_full)");
+                }
+                else if (key == "ca_file")
+                    result.database.ssl.caFile = std::string(value);
+                else if (key == "ca_path")
+                    result.database.ssl.caPath = std::string(value);
+                else if (key == "cert_file")
+                    result.database.ssl.certFile = std::string(value);
+                else if (key == "key_file")
+                    result.database.ssl.keyFile = std::string(value);
+                else if (key == "cipher")
+                    result.database.ssl.cipher = std::string(value);
+                else if (key == "crl_file")
+                    result.database.ssl.crlFile = std::string(value);
+                else
+                    warn(static_cast<int>(lineNumber), "неизвестный ключ в секции [database.ssl]: '" + key + "'");
                 continue;
             }
 
@@ -343,6 +551,23 @@ namespace UnrealCore::Logging
             {
                 warn(static_cast<int>(lineNumber),
                      "ключ вне известной секции ([" + section + "]): '" + key + "'");
+            }
+        }
+
+        if (databaseSectionSeen && !databaseTypeSpecified)
+        {
+            result.warnings.push_back(
+                "конфигурация СУБД: тип СУБД не выбран (type = mariadb | postgresql | mssql)");
+        }
+
+        if (databaseTypeSpecified)
+        {
+            if (result.database.type == Database::DatabaseType::MSSQL
+                && result.database.ssl.mode != Database::SslMode::Prefer)
+            {
+                result.warnings.push_back(
+                    "конфигурация СУБД: для MSSQL допустим только режим TLS 'prefer' "
+                    "(шифрование задаётся в freetds.conf)");
             }
         }
 

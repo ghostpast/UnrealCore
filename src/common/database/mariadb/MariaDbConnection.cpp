@@ -11,6 +11,8 @@
 #include "logging/Log.h"
 #include "logging/LogCategory.h"
 
+#include <errmsg.h>
+
 #include <utility>
 
 namespace UnrealCore::Database
@@ -79,6 +81,7 @@ namespace UnrealCore::Database
     bool MariaDbConnection::Connect(const DatabaseConfig& config)
     {
         Disconnect();
+        RememberConfig(config);
         m_lastError.clear();
 
         m_handle = mysql_init(nullptr);
@@ -94,13 +97,14 @@ namespace UnrealCore::Database
             return FailConnect("MariaDbConnection: не удалось задать параметры подключения");
         }
 
+        const std::uint16_t port = config.port != 0 ? config.port : GetDefaultPort();
         MYSQL* result = mysql_real_connect(
             m_handle,
             config.host.c_str(),
             config.user.c_str(),
             config.password.c_str(),
             config.database.c_str(),
-            config.port,
+            port,
             nullptr,
             0);
 
@@ -120,7 +124,7 @@ namespace UnrealCore::Database
         m_connected = true;
         UC_LOG_INFO(Logging::LogCategory::Database,
                     "MariaDB: подключение установлено ({}:{}, база '{}', пользователь '{}')",
-                    config.host, config.port, config.database, config.user);
+                    config.host, port, config.database, config.user);
         return true;
     }
 
@@ -142,9 +146,40 @@ namespace UnrealCore::Database
         return m_connected;
     }
 
+    bool MariaDbConnection::EnsureConnected()
+    {
+        if (EnsureUsable())
+            return true;
+
+        if (m_lastError.empty())
+            m_lastError = "MariaDbConnection: соединение не установлено";
+        return false;
+    }
+
+    void MariaDbConnection::UpdateConnectionStateAfterError() noexcept
+    {
+        if (m_handle == nullptr)
+        {
+            m_connected = false;
+            return;
+        }
+
+        const unsigned int errorCode = mysql_errno(m_handle);
+        if (errorCode == CR_CONNECTION_ERROR || errorCode == CR_CONN_HOST_ERROR
+            || errorCode == CR_SERVER_GONE_ERROR || errorCode == CR_SERVER_LOST)
+        {
+            m_connected = false;
+        }
+    }
+
+    std::uint16_t MariaDbConnection::GetDefaultPort() const noexcept
+    {
+        return 3306;
+    }
+
     std::uint64_t MariaDbConnection::Execute(const std::string& query)
     {
-        if (!m_connected)
+        if (!EnsureConnected())
         {
             UC_LOG_WARN(Logging::LogCategory::Database, "MariaDB: попытка выполнить запрос без подключения");
             return 0;
@@ -152,6 +187,7 @@ namespace UnrealCore::Database
 
         if (mysql_real_query(m_handle, query.c_str(), query.size()) != 0)
         {
+            UpdateConnectionStateAfterError();
             UC_LOG_ERROR(Logging::LogCategory::Database, "MariaDB: ошибка выполнения запроса: {}", mysql_error(m_handle));
             return 0;
         }
@@ -161,7 +197,7 @@ namespace UnrealCore::Database
 
     std::unique_ptr<IDatabaseResult> MariaDbConnection::Query(const std::string& query)
     {
-        if (!m_connected)
+        if (!EnsureConnected())
         {
             UC_LOG_WARN(Logging::LogCategory::Database, "MariaDB: попытка выполнить запрос без подключения");
             return nullptr;
@@ -169,6 +205,7 @@ namespace UnrealCore::Database
 
         if (mysql_real_query(m_handle, query.c_str(), query.size()) != 0)
         {
+            UpdateConnectionStateAfterError();
             UC_LOG_ERROR(Logging::LogCategory::Database, "MariaDB: ошибка выполнения запроса: {}", mysql_error(m_handle));
             return nullptr;
         }
@@ -176,6 +213,7 @@ namespace UnrealCore::Database
         MYSQL_RES* rawResult = mysql_store_result(m_handle);
         if (rawResult == nullptr)
         {
+            UpdateConnectionStateAfterError();
             UC_LOG_ERROR(Logging::LogCategory::Database, "MariaDB: не удалось получить результат запроса: {}", mysql_error(m_handle));
             return nullptr;
         }
@@ -185,7 +223,7 @@ namespace UnrealCore::Database
 
     std::unique_ptr<IDatabaseStatement> MariaDbConnection::PrepareStatement(const std::string& query)
     {
-        if (!m_connected)
+        if (!EnsureConnected())
         {
             UC_LOG_WARN(Logging::LogCategory::Database, "MariaDB: попытка подготовить запрос без подключения");
             return nullptr;
@@ -194,12 +232,14 @@ namespace UnrealCore::Database
         MYSQL_STMT* stmt = mysql_stmt_init(m_handle);
         if (stmt == nullptr)
         {
+            UpdateConnectionStateAfterError();
             UC_LOG_ERROR(Logging::LogCategory::Database, "MariaDB: не удалось создать подготовленный запрос: {}", mysql_error(m_handle));
             return nullptr;
         }
 
         if (mysql_stmt_prepare(stmt, query.c_str(), query.size()) != 0)
         {
+            UpdateConnectionStateAfterError();
             UC_LOG_ERROR(Logging::LogCategory::Database, "MariaDB: ошибка подготовки запроса: {}", mysql_stmt_error(stmt));
             mysql_stmt_close(stmt);
             return nullptr;
@@ -210,7 +250,7 @@ namespace UnrealCore::Database
 
     bool MariaDbConnection::BeginTransaction()
     {
-        if (!m_connected)
+        if (!EnsureConnected())
         {
             UC_LOG_WARN(Logging::LogCategory::Database, "MariaDB: попытка начать транзакцию без подключения");
             return false;
@@ -219,6 +259,7 @@ namespace UnrealCore::Database
         static const std::string query = "START TRANSACTION";
         if (mysql_real_query(m_handle, query.c_str(), query.size()) != 0)
         {
+            UpdateConnectionStateAfterError();
             UC_LOG_ERROR(Logging::LogCategory::Database, "MariaDB: не удалось начать транзакцию: {}", mysql_error(m_handle));
             return false;
         }
@@ -227,7 +268,7 @@ namespace UnrealCore::Database
 
     bool MariaDbConnection::Commit()
     {
-        if (!m_connected)
+        if (!EnsureConnected())
         {
             UC_LOG_WARN(Logging::LogCategory::Database, "MariaDB: попытка зафиксировать транзакцию без подключения");
             return false;
@@ -235,6 +276,7 @@ namespace UnrealCore::Database
 
         if (mysql_commit(m_handle) != 0)
         {
+            UpdateConnectionStateAfterError();
             UC_LOG_ERROR(Logging::LogCategory::Database, "MariaDB: не удалось зафиксировать транзакцию: {}", mysql_error(m_handle));
             return false;
         }
@@ -243,7 +285,7 @@ namespace UnrealCore::Database
 
     bool MariaDbConnection::Rollback()
     {
-        if (!m_connected)
+        if (!EnsureConnected())
         {
             UC_LOG_WARN(Logging::LogCategory::Database, "MariaDB: попытка откатить транзакцию без подключения");
             return false;
@@ -251,6 +293,7 @@ namespace UnrealCore::Database
 
         if (mysql_rollback(m_handle) != 0)
         {
+            UpdateConnectionStateAfterError();
             UC_LOG_ERROR(Logging::LogCategory::Database, "MariaDB: не удалось откатить транзакцию: {}", mysql_error(m_handle));
             return false;
         }

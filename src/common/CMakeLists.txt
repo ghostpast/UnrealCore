@@ -7,6 +7,7 @@ add_library(common SHARED
         logging/LogConfigLoader.cpp
 
         database/DatabaseFactory.cpp
+        database/IDatabaseConnection.cpp
         database/mariadb/MariaDbConnection.cpp
         database/mariadb/MariaDbResult.cpp
         database/mariadb/MariaDbStatement.cpp

@@ -4,10 +4,15 @@
 */
 
 #include <asio.hpp>
+#include "database/DatabaseFactory.h"
+#include "database/IDatabaseConnection.h"
 #include "logging/Log.h"
 #include "logging/LogCategory.h"
 #include "logging/LogConfigLoader.h"
 #include "revision.h"
+
+#include <memory>
+#include <string>
 
 #ifdef _WIN32
 #include <windows.h>
@@ -40,6 +45,40 @@ int main() {
     UC_LOG_PLAIN(LogCategory::WorldServer, "Date:     {}", REVISION_DATE);
     UC_LOG_PLAIN(LogCategory::WorldServer, "Built:    {}", REVISION_TIME);
 
+    // Подключаемся к СУБД, выбранной в секции [database] конфигурации.
+    std::unique_ptr<UnrealCore::Database::IDatabaseConnection> database;
+
+    if (!configResult.database.type.has_value())
+    {
+        if (configResult.mode == ServerMode::Dev)
+        {
+            UC_LOG_WARN(LogCategory::WorldServer,
+                        "Тип СУБД не выбран: в режиме dev сервер продолжает работу без СУБД");
+        }
+        else
+        {
+            UC_LOG_ERROR(LogCategory::WorldServer,
+                         "Не выбрана СУБД: в конфигурации не задан ключ type в секции [database] "
+                         "(mariadb | postgresql | mssql)");
+            Log::Flush();
+            Log::Shutdown();
+            return 1;
+        }
+    }
+    else
+    {
+        std::string error;
+        database = UnrealCore::Database::DatabaseFactory::CreateAndConnect(
+            configResult.database, error);
+        if (database == nullptr)
+        {
+            UC_LOG_ERROR(LogCategory::WorldServer, "Не удалось подключиться к СУБД: {}", error);
+            Log::Flush();
+            Log::Shutdown();
+            return 1;
+        }
+    }
+
     asio::io_context io_context;
 
     // Ждём Ctrl+C или сигнал завершения
@@ -52,6 +91,9 @@ int main() {
     UC_LOG_PLAIN(LogCategory::WorldServer, "Для остановки нажмите Ctrl+C.");
 
     io_context.run(); // блокирует поток, пока io_context не остановлен
+
+    if (database != nullptr)
+        database->Disconnect();
 
     Log::Flush();
     Log::Shutdown();

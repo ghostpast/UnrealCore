@@ -63,7 +63,7 @@ namespace UnrealCore::Database
         return escaped;
     }
 
-    std::string PostgreSqlConnection::BuildConnectionString(const DatabaseConfig& config)
+    std::string PostgreSqlConnection::BuildConnectionString(const DatabaseConfig& config, std::uint16_t port)
     {
         std::string result;
         result.reserve(192);
@@ -83,7 +83,7 @@ namespace UnrealCore::Database
         };
 
         append("host", config.host);
-        append("port", std::to_string(config.port));
+        append("port", std::to_string(port));
         append("user", config.user);
         append("password", config.password);
         append("dbname", config.database);
@@ -108,8 +108,11 @@ namespace UnrealCore::Database
     bool PostgreSqlConnection::Connect(const DatabaseConfig& config)
     {
         Disconnect();
+        RememberConfig(config);
 
-        const std::string connectionString = BuildConnectionString(config);
+        const std::uint16_t port = config.port != 0 ? config.port : GetDefaultPort();
+
+        const std::string connectionString = BuildConnectionString(config, port);
 
         _connection = PQconnectdb(connectionString.c_str());
         if (_connection == nullptr)
@@ -123,7 +126,7 @@ namespace UnrealCore::Database
         {
             _lastError = PQerrorMessage(_connection);
             UC_LOG_ERROR(Logging::LogCategory::Database, "PostgreSQL: ошибка подключения к {}:{}/{}: {}",
-                         config.host, config.port, config.database, TrimNewlines(_lastError));
+                         config.host, port, config.database, TrimNewlines(_lastError));
             PQfinish(_connection);
             _connection = nullptr;
             return false;
@@ -133,7 +136,7 @@ namespace UnrealCore::Database
         _inTransaction = false;
         UC_LOG_INFO(Logging::LogCategory::Database,
                     "PostgreSQL: подключение установлено ({}:{}, база '{}', пользователь '{}')",
-                    config.host, config.port, config.database, config.user);
+                    config.host, port, config.database, config.user);
         return true;
     }
 
@@ -153,11 +156,25 @@ namespace UnrealCore::Database
         return _connection != nullptr && PQstatus(_connection) == CONNECTION_OK;
     }
 
+    std::uint16_t PostgreSqlConnection::GetDefaultPort() const noexcept
+    {
+        return 5432;
+    }
+
+    bool PostgreSqlConnection::EnsureConnected()
+    {
+        if (EnsureUsable())
+            return true;
+
+        if (_lastError.empty())
+            _lastError = "PostgreSqlConnection: соединение не установлено";
+        return false;
+    }
+
     std::uint64_t PostgreSqlConnection::Execute(const std::string& query)
     {
-        if (!IsConnected())
+        if (!EnsureConnected())
         {
-            _lastError = "PostgreSqlConnection: соединение не установлено";
             UC_LOG_WARN(Logging::LogCategory::Database, "PostgreSQL: попытка выполнить запрос без подключения");
             return 0;
         }
@@ -201,9 +218,8 @@ namespace UnrealCore::Database
 
     std::unique_ptr<IDatabaseResult> PostgreSqlConnection::Query(const std::string& query)
     {
-        if (!IsConnected())
+        if (!EnsureConnected())
         {
-            _lastError = "PostgreSqlConnection: соединение не установлено";
             UC_LOG_WARN(Logging::LogCategory::Database, "PostgreSQL: попытка выполнить запрос без подключения");
             return nullptr;
         }
@@ -232,9 +248,8 @@ namespace UnrealCore::Database
 
     std::unique_ptr<IDatabaseStatement> PostgreSqlConnection::PrepareStatement(const std::string& query)
     {
-        if (!IsConnected())
+        if (!EnsureConnected())
         {
-            _lastError = "PostgreSqlConnection: соединение не установлено";
             UC_LOG_WARN(Logging::LogCategory::Database, "PostgreSQL: попытка подготовить запрос без подключения");
             return nullptr;
         }
@@ -254,9 +269,8 @@ namespace UnrealCore::Database
 
     bool PostgreSqlConnection::ExecuteCommand(const char* sql)
     {
-        if (!IsConnected())
+        if (!EnsureConnected())
         {
-            _lastError = "PostgreSqlConnection: соединение не установлено";
             UC_LOG_WARN(Logging::LogCategory::Database, "PostgreSQL: попытка выполнить команду без подключения");
             return false;
         }

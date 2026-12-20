@@ -6,6 +6,7 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
 #include <string>
 
 namespace UnrealCore::Database
@@ -58,17 +59,20 @@ namespace UnrealCore::Database
 
     struct DatabaseConfig
     {
-        DatabaseType type;
+        std::optional<DatabaseType> type;  // задаётся в конфигурации; пусто — СУБД не выбрана
 
-        std::string host;
-        std::uint16_t port;
+        std::string host{"localhost"};
+        std::uint16_t port{0};  // 0 — стандартный порт для выбранного типа
 
         std::string user;
         std::string password;
         std::string database;
 
-        std::uint32_t poolSize;
-        std::uint32_t connectTimeoutSeconds;
+        std::uint32_t poolSize{1};
+        std::uint32_t connectTimeoutSeconds{10};
+        std::uint32_t connectAttempts{1};  // общее число попыток подключения (>= 1)
+        std::uint32_t connectRetryDelaySeconds{1};  // пауза между попытками подключения, с
+        bool autoReconnect{true};                   // восстанавливать соединение при его потере
 
         // MSSQL (FreeTDS CT-Library) не принимает TLS-параметры через API:
         // шифрование там задаётся в freetds.conf, поэтому MsSqlConnection
