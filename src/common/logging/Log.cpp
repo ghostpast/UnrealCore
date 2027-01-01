@@ -232,7 +232,6 @@ namespace UnrealCore::Logging
                     FileAppenderConfig fileConfig;
                     fileConfig.path = config.filePath;
                     fileConfig.minLevel = config.fileLevel;
-                    fileConfig.append = config.fileAppend;
                     fileConfig.maxFileSize = config.maxFileSize;
                     fileConfig.maxBackupFiles = config.maxBackupFiles;
                     fileConfig.format = config.fileFormat;
@@ -240,12 +239,16 @@ namespace UnrealCore::Logging
                     auto fileAppender = std::make_unique<FileAppender>(fileConfig);
                     if (fileAppender->IsOpen())
                     {
+                        // Файл открыт, но прежний журнал переименовать не удалось.
+                        if (const std::string error = fileAppender->LastError(); !error.empty())
+                            fmt::print(stderr, "{}\n", error);
+
                         appenders.push_back(std::move(fileAppender));
                     }
                     else
                     {
                         success = false;
-                        fmt::print(stderr, "[logging] не удалось открыть файл журнала '{}': {}\n",
+                        fmt::print(stderr, "не удалось открыть файл журнала '{}': {}\n",
                                    config.filePath, fileAppender->LastError());
                     }
                 }

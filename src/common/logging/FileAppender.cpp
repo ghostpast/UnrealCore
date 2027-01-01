@@ -26,9 +26,14 @@ namespace UnrealCore::Logging
         : m_config(std::move(config))
     {
         // Открываем файл сразу; при ошибке причина сохраняется в m_lastError
-        // и доступна через LastError().
+        // и доступна через LastError(). Журнал предыдущего запуска уходит
+        // в резервную копию, чтобы каждый запуск начинал новый файл.
         std::scoped_lock lock(m_mutex);
-        OpenStream();
+        std::error_code ec;
+        if (!m_config.path.empty() && std::filesystem::exists(m_config.path, ec))
+            Rotate();
+        else
+            OpenStream();
     }
 
     FileAppender::~FileAppender()
@@ -93,23 +98,20 @@ namespace UnrealCore::Logging
         // текстовый режим превращает '\n' в "\r\n", из-за чего реальный
         // размер файла растёт быстрее m_currentSize, а байты вне текущей
         // кодовой страницы могут искажаться.
-        std::ios::openmode mode = std::ios::out | std::ios::binary;
-        mode |= m_config.append ? std::ios::app : std::ios::trunc;
-        m_stream.open(filePath, mode);
+        // Дозапись, а не усечение: если переименовать прежний файл не удалось
+        // (например, он занят другим процессом), его содержимое сохранится.
+        m_stream.open(filePath, std::ios::out | std::ios::binary | std::ios::app);
         if (!m_stream.is_open())
         {
             m_lastError = fmt::format("не удалось открыть файл журнала '{}'", m_config.path);
             return false;
         }
 
-        if (m_config.append)
-        {
-            // При дозаписи учитываем текущий размер файла для ротации.
-            std::error_code ec;
-            const auto size = std::filesystem::file_size(filePath, ec);
-            if (!ec)
-                m_currentSize = size;
-        }
+        // Учитываем текущий размер файла для ротации.
+        std::error_code ec;
+        const auto size = std::filesystem::file_size(filePath, ec);
+        if (!ec)
+            m_currentSize = size;
 
         return true;
     }

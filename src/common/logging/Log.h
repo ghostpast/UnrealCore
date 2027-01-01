@@ -40,7 +40,8 @@ namespace UnrealCore::Logging
         LogLevel consoleLevel = LogLevel::Info;
         bool consoleColors = true;
         bool consoleUseStderrForErrors = true;
-        LogFormatOptions consoleFormat;
+        // В консоли категория («[auth]», «[world]», «[extractor]») по умолчанию не выводится.
+        LogFormatOptions consoleFormat{.includeCategory = false};
 
         // --- Файловый приёмник ---
         // Включение записи в файл (см. секцию [file], ключ enabled).
@@ -48,9 +49,8 @@ namespace UnrealCore::Logging
         bool fileEnabled = true;
         std::string filePath;
         LogLevel fileLevel = LogLevel::Debug;
-        bool fileAppend = true;
         std::uintmax_t maxFileSize = 0;    // 0 — без ротации по размеру
-        std::uint32_t maxBackupFiles = 0;  // 0 — резервные копии не хранятся
+        std::uint32_t maxBackupFiles = 5;  // 0 — резервные копии не хранятся
         LogFormatOptions fileFormat;
 
         // Асинхронная обработка через фоновый поток.

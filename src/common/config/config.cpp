@@ -705,7 +705,8 @@ namespace UnrealCore::Config
                     applyLevel(result.config.fileLevel);
                     break;
                 case KeywordHash("append"):
-                    applyBool(result.config.fileAppend);
+                    // Устаревший ключ из прежних конфигураций: игнорируется,
+                    // при каждом запуске начинается новый файл.
                     break;
                 case KeywordHash("max_size_mb"):
                 {
