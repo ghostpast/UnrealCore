@@ -78,13 +78,13 @@ namespace UnrealCore::Logging
         result.reserve(128 + message.text.size());
 
         // Префикс собирается по частям в зависимости от настроек формата.
-        if (options.includeTimestamp)
+        if (options.includeTimestamp && !message.plain)
         {
             fmt::format_to(std::back_inserter(result), "[{}] ",
                            FormatTimestamp(message.time, options.includeMilliseconds));
         }
 
-        // Для «простых» сообщений (plain) уровень и категория не выводятся.
+        // Для «простых» сообщений (plain) дата, время, уровень и категория не выводятся.
         if (!message.plain)
         {
             if (options.includeLevel)

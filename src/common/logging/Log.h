@@ -192,6 +192,6 @@ namespace UnrealCore::Logging
 #define UC_LOG_FATAL(category, ...) \
     UC_LOG(::UnrealCore::Logging::LogLevel::Fatal, (category), __VA_ARGS__)
 
-// Информационная строка без «[INFO] [категория]» в префиксе.
+// Информационная строка без даты, времени и «[INFO] [категория]» в префиксе.
 #define UC_LOG_PLAIN(category, ...) \
     ::UnrealCore::Logging::Log::WritePlain((category), ::std::source_location::current(), __VA_ARGS__)
