@@ -44,6 +44,14 @@ endif()
 
 set_target_properties(casc PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
+# DllMain.c сам объявляет WIN32_LEAN_AND_MEAN, уже заданный для всего проекта
+# (C4005). Предупреждение отключено только для этого файла, подмодуль не меняется.
+if(MSVC)
+    set_source_files_properties(${CASCLIB_ROOT}/src/DllMain.c
+            TARGET_DIRECTORY casc
+            PROPERTIES COMPILE_OPTIONS "/wd4005")
+endif()
+
 # ---- размещение артефактов ------------------------------------------------
 # DLL на Windows попадает в bin через глобальный CMAKE_RUNTIME_OUTPUT_DIRECTORY,
 # а на Linux .so по умолчанию остаётся в каталоге цели (тип LIBRARY).
