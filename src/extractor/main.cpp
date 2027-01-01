@@ -1,0 +1,622 @@
+/*
+* Copyright (C) 2026 Unreal Core
+* Условия использования указаны в файле LICENSE.md в корне проекта.
+*/
+
+// Распаковывает локальное хранилище CASC из папки-источника в папку-приемник.
+// Коды возврата: 0 — успех, 1 — распаковка не выполнена или прервана,
+// 2 — часть файлов извлечь не удалось.
+
+#include "config/config.h"
+#include "download.h"
+#include "logging/Log.h"
+#include "logging/LogCategory.h"
+#include "revision.h"
+
+#include <CascLib.h>
+
+#include <algorithm>
+#include <csignal>
+#include <cstddef>
+#include <exception>
+#include <filesystem>
+#include <fstream>
+#include <initializer_list>
+#include <map>
+#include <memory>
+#include <string>
+#include <string_view>
+#include <system_error>
+#include <unordered_set>
+#include <vector>
+
+namespace
+{
+    namespace fs = std::filesystem;
+    namespace LogCategory = UnrealCore::Logging::LogCategory;
+
+    // Список имён «FileDataID;путь»; лежит рядом с exe, при отсутствии скачивается.
+    constexpr std::string_view ListFileName = "community-listfile-withcapitals.csv";
+
+    volatile std::sig_atomic_t stopRequested = 0;
+
+    extern "C" void RequestStop(int)
+    {
+        stopRequested = 1;
+    }
+
+    struct StorageCloser
+    {
+        void operator()(void* handle) const { CascCloseStorage(handle); }
+    };
+
+    struct FileCloser
+    {
+        void operator()(void* handle) const { CascCloseFile(handle); }
+    };
+
+    struct FindCloser
+    {
+        void operator()(void* handle) const { CascFindClose(handle); }
+    };
+
+    struct Statistics
+    {
+        std::size_t extracted = 0;  // записано на диск
+        std::size_t missing = 0;    // отсутствуют в локальном хранилище
+        std::size_t encrypted = 0;  // нет ключа расшифровки
+        std::size_t failed = 0;     // прочие ошибки
+    };
+
+    // Путь в UTF-8 для журнала.
+    std::string ToUtf8(const fs::path& path)
+    {
+        const std::u8string text = path.u8string();
+        return std::string(text.begin(), text.end());
+    }
+
+    // Имена устройств Windows (CON, NUL, COM1...) нельзя использовать как имена файлов.
+    bool IsReservedName(std::string_view part)
+    {
+        std::string stem(part.substr(0, part.find('.')));
+        for (char& symbol : stem)
+        {
+            if (symbol >= 'a' && symbol <= 'z')
+                symbol = static_cast<char>(symbol - 'a' + 'A');
+        }
+
+        if (stem == "CON" || stem == "PRN" || stem == "AUX" || stem == "NUL")
+            return true;
+
+        return stem.size() == 4 && (stem.starts_with("COM") || stem.starts_with("LPT"))
+               && stem[3] >= '1' && stem[3] <= '9';
+    }
+
+    // Превращает имя из хранилища в безопасный относительный путь: результат
+    // не может выйти за пределы папки-приемника. ':' (разделитель вложенных
+    // архивов в именах CASC) считается разделителем папок.
+    fs::path ToRelativePath(std::string_view name)
+    {
+        fs::path result;
+        std::size_t begin = 0;
+        while (begin <= name.size())
+        {
+            std::size_t end = name.find_first_of("/\\:", begin);
+            if (end == std::string_view::npos)
+                end = name.size();
+
+            std::string part(name.substr(begin, end - begin));
+            begin = end + 1;
+
+            for (char& symbol : part)
+            {
+                if (static_cast<unsigned char>(symbol) < 0x20
+                    || std::string_view("<>\"|?*").find(symbol) != std::string_view::npos)
+                    symbol = '_';
+            }
+
+            // Windows отбрасывает точки и пробелы в конце имени; заодно
+            // исчезают элементы "." и "..".
+            while (!part.empty() && (part.back() == '.' || part.back() == ' '))
+                part.pop_back();
+
+            if (part.empty())
+                continue;
+            if (IsReservedName(part))
+                part.insert(part.begin(), '_');
+
+            result /= fs::path(std::u8string(part.begin(), part.end()));
+        }
+        return result;
+    }
+
+    // Расширение блочного файла мира: начинается с MVER (12 байт), тип задаёт
+    // следующий блок. Идентификаторы блоков записаны задом наперёд (MVER -> "REVM").
+    std::string_view DetectChunkedExtension(std::string_view data)
+    {
+        if (data.size() < 16 || !data.starts_with("REVM"))
+            return {};
+
+        const std::string_view chunk = data.substr(12, 4);
+        const auto isOneOf = [chunk](std::initializer_list<std::string_view> names)
+        {
+            return std::find(names.begin(), names.end(), chunk) != names.end();
+        };
+
+        if (isOneOf({"DHOM", "PGOM"}))                  // MOHD, MOGP
+            return ".wmo";
+        if (isOneOf({"RDHM", "KNCM", "PMAM", "FDDM",    // MHDR, MCNK, MAMP, MDDF,
+                     "XDMM", "DHLM", "DFLM", "DDLM"}))  // MMDX, MLHD, MLFD, MLDD
+            return ".adt";
+        if (isOneOf({"DHPM", "IOAM", "TLPM", "2LPM"}))  // MPHD, MAOI, MPLT, MPL2
+            return ".wdt";
+        if (isOneOf({"OMWM"}))                          // MWMO
+            return ".wdl";
+
+        return {};
+    }
+
+    // Текстовые файлы не имеют сигнатуры, поэтому тип подбирается по содержимому:
+    // это эвристика. Пустая строка, если данные не похожи на текст.
+    std::string_view DetectTextExtension(std::string_view data)
+    {
+        data = data.substr(0, 4096);
+        if (data.starts_with("\xEF\xBB\xBF"))
+            data.remove_prefix(3);
+        if (data.size() < 8)
+            return {};
+
+        for (const char symbol : data)
+        {
+            const auto byte = static_cast<unsigned char>(symbol);
+            if (byte == 0x7F || (byte < 0x20 && byte != '\t' && byte != '\n' && byte != '\r'
+                                 && byte != '\f'))
+                return {};
+        }
+
+        const auto contains = [data](std::string_view text)
+        {
+            return data.find(text) != std::string_view::npos;
+        };
+
+        if (data.starts_with("## Interface") || data.starts_with("## Title"))
+            return ".toc";
+        if (data.starts_with("<!DOCTYPE html") || data.starts_with("<!DOCTYPE HTML")
+            || data.starts_with("<html") || data.starts_with("<HTML"))
+            return ".html";
+        if (data.starts_with("<"))
+            return ".xml";
+        if (data.starts_with("--") || contains("local ") || contains("function "))
+            return ".lua";
+
+        return ".txt";
+    }
+
+    // Расширение по содержимому начала файла; пустая строка, если формат не распознан.
+    // Сигнатуры взяты из wow.tools (builds/scripts/wow.mg) и wow.export.
+    std::string_view DetectExtension(std::string_view data)
+    {
+        using namespace std::string_view_literals;
+
+        struct Signature
+        {
+            std::string_view magic;
+            std::string_view extension;
+        };
+
+        static constexpr Signature signatures[] = {
+            // Графика и модели
+            {"BLP2"sv, ".blp"},
+            {"RVXT"sv, ".tex"},
+            {"\x89PNG"sv, ".png"},
+            {"\xFF\xD8\xFF"sv, ".jpg"},
+            {"MD20"sv, ".m2"},
+            {"MD21"sv, ".m2"},
+            {"M3DT"sv, ".m3"},
+            {"SKIN"sv, ".skin"},
+            {"SKL1"sv, ".skel"},
+            {"\1\0\0\0" "BIDA"sv, ".bone"},
+            {"SYHP\2\0\0\0"sv, ".phys"},
+            // Анимации (последние три варианта — без буквенной сигнатуры)
+            {"AFM2"sv, ".anim"},
+            {"AFSA"sv, ".anim"},
+            {"AFSB"sv, ".anim"},
+            {"\0\0\0\0\x22\0\0\0\x43\0\0\0\x64\0\0\0"sv, ".anim"},
+            {"\0\0\0\0\x21\0\0\0\x42\0\0\0\x64\0\0\0"sv, ".anim"},
+            {"\0\0\0\0\x21\0\0\0\x43\0\0\0\x64\0\0\0"sv, ".anim"},
+            // Шейдеры
+            {"HSXG"sv, ".bls"},
+            {"SPXG\3\0\1\0"sv, ".bls"},
+            {"SVXG\3\0\1\0"sv, ".bls"},
+            {"MTLB"sv, ".bls"},
+            // Таблицы данных
+            {"WDBC"sv, ".dbc"},
+            {"WDB2"sv, ".db2"},
+            {"WDB3"sv, ".db2"},
+            {"WDB4"sv, ".db2"},
+            {"WDB5"sv, ".db2"},
+            {"WDB6"sv, ".db2"},
+            {"WDB7"sv, ".db2"},
+            {"WDB8"sv, ".db2"},
+            {"WDC1"sv, ".db2"},
+            {"WDC2"sv, ".db2"},
+            {"WDC3"sv, ".db2"},
+            {"WDC4"sv, ".db2"},
+            {"WDC5"sv, ".db2"},
+            // Звук и шрифты
+            {"OggS"sv, ".ogg"},
+            {"ID3"sv, ".mp3"},
+            {"\xFF\xFB"sv, ".mp3"},
+            {"\xFF\xF3"sv, ".mp3"},
+            {"\xFF\xF2"sv, ".mp3"},
+            {"OTTO"sv, ".otf"},
+            {"\0\1\0\0\0"sv, ".ttf"},
+            // Прочее
+            {"RVBM\4\0\0\0\0\0\0\0BBBM"sv, ".blob"},
+            {"\0\0\0\0\xb4\x64\x2c\x93"sv, ".wwf"},
+            {"\4\0\0\0\xb4\x64\x2c\x93"sv, ".wwf"},
+            {"bplist"sv, ".plist"},
+            {"SCN0"sv, ".scn"},
+        };
+
+        for (const Signature& signature : signatures)
+        {
+            if (data.starts_with(signature.magic))
+                return signature.extension;
+        }
+
+        // RIFF — общий контейнер, тип записан с 8-го байта.
+        if (data.starts_with("RIFF") && data.size() >= 12)
+        {
+            const std::string_view form = data.substr(8, 4);
+            if (form == "AVI ")
+                return ".avi";
+            if (form == "WAVE")
+                return ".wav";
+            return {};
+        }
+
+        if (data.size() >= 20 && data.substr(16, 4) == "NGIS")
+            return ".sig";
+
+        if (const std::string_view chunked = DetectChunkedExtension(data); !chunked.empty())
+            return chunked;
+
+        return DetectTextExtension(data);
+    }
+
+    // Первые байты нераспознанного файла для отчёта: "0A1B2C3D".
+    std::string SignatureToHex(std::string_view data)
+    {
+        static constexpr char digits[] = "0123456789ABCDEF";
+
+        std::string result;
+        for (const char symbol : data.substr(0, 4))
+        {
+            const auto byte = static_cast<unsigned char>(symbol);
+            result += digits[byte >> 4];
+            result += digits[byte & 0x0F];
+        }
+        return result;
+    }
+
+    struct UnknownSignature
+    {
+        std::size_t count = 0;
+        std::string example;  // имя одного из таких файлов
+    };
+
+    // Копирует открытый файл хранилища в target. Данные пишутся во временный
+    // файл, чтобы при ошибке не оставалось обрезанных файлов.
+    // Если detectExtension, расширение target заменяется на определённое по содержимому.
+    // Возвращает пустую строку при успехе, иначе описание ошибки.
+    // В unknown записываются первые байты файла, если формат не распознан.
+    std::string CopyToDisk(HANDLE file, fs::path target, bool detectExtension,
+                           std::vector<char>& buffer, DWORD& cascError, std::string& unknown)
+    {
+        cascError = ERROR_SUCCESS;
+
+        ULONGLONG size = 0;
+        if (!CascGetFileSize64(file, &size))
+        {
+            cascError = GetCascError();
+            return "не удалось определить размер";
+        }
+
+        std::error_code ec;
+        fs::create_directories(target.parent_path(), ec);
+        if (ec)
+            return "не удалось создать папку: " + ec.message();
+
+        fs::path temporary = target;
+        temporary += ".part";
+
+        std::string error;
+        {
+            std::ofstream stream(temporary, std::ios::binary | std::ios::trunc);
+            if (!stream)
+                return "не удалось создать файл";
+
+            ULONGLONG total = 0;
+            while (total < size && stopRequested == 0)
+            {
+                DWORD read = 0;
+                if (!CascReadFile(file, buffer.data(), static_cast<DWORD>(buffer.size()), &read))
+                {
+                    cascError = GetCascError();
+                    error = "ошибка чтения из хранилища";
+                    break;
+                }
+                if (read == 0)
+                    break;
+
+                if (total == 0 && detectExtension)
+                {
+                    const std::string_view extension = DetectExtension({buffer.data(), read});
+                    if (!extension.empty())
+                        target.replace_extension(extension);
+                    else
+                        unknown = SignatureToHex({buffer.data(), read});
+                }
+
+                if (!stream.write(buffer.data(), read))
+                {
+                    error = "ошибка записи на диск";
+                    break;
+                }
+                total += read;
+            }
+
+            stream.close();
+            if (error.empty() && !stream)
+                error = "ошибка записи на диск";
+            if (error.empty() && total != size)
+                error = "файл прочитан не полностью";
+        }
+
+        if (error.empty())
+        {
+            fs::rename(temporary, target, ec);
+            if (ec)
+                error = "не удалось переименовать временный файл: " + ec.message();
+        }
+
+        if (!error.empty())
+            fs::remove(temporary, ec);
+
+        return error;
+    }
+
+    int Extract(const UnrealCore::Config::ExtractorConfig& config)
+    {
+        if (config.source.empty() || config.destination.empty())
+        {
+            UC_LOG_ERROR(LogCategory::Extractor,
+                         "В секции [extractor] должны быть заданы ключи source и destination");
+            return 1;
+        }
+
+        UC_LOG_INFO(LogCategory::Extractor, "Источник: {}", ToUtf8(config.source));
+        UC_LOG_INFO(LogCategory::Extractor, "Приемник: {}", ToUtf8(config.destination));
+
+        // CascLib собрана в ANSI-варианте, поэтому путь передаётся через string().
+        const std::string source = config.source.string();
+
+        // Список имён лежит рядом с exe. Без него CascLib молча продолжит работу,
+        // поэтому наличие файла проверяется заранее.
+        const fs::path listfilePath = UnrealCore::Config::ExecutableDirectory() / ListFileName;
+        std::string listfile;
+        std::error_code listfileError;
+        if (!fs::is_regular_file(listfilePath, listfileError) && !config.listfileUrl.empty())
+        {
+            UC_LOG_INFO(LogCategory::Extractor, "Загрузка списка имён: {}", config.listfileUrl);
+            std::string downloadError;
+            if (!UnrealCore::Extractor::DownloadFile(config.listfileUrl, listfilePath,
+                                                     stopRequested, downloadError))
+            {
+                UC_LOG_ERROR(LogCategory::Extractor, "Не удалось скачать список имён: {}",
+                             downloadError);
+                return 1;
+            }
+        }
+
+        if (fs::is_regular_file(listfilePath, listfileError))
+        {
+            listfile = listfilePath.string();
+            UC_LOG_INFO(LogCategory::Extractor, "Список имён: {}", ToUtf8(listfilePath));
+        }
+        else
+        {
+            UC_LOG_WARN(LogCategory::Extractor,
+                        "Список имён не найден: {}. Вместо имён файлов будут числовые идентификаторы",
+                        ToUtf8(listfilePath));
+        }
+
+        HANDLE storageHandle = nullptr;
+        if (!CascOpenStorage(source.c_str(), CASC_LOCALE_ALL, &storageHandle))
+        {
+            UC_LOG_ERROR(LogCategory::Extractor, "Не удалось открыть хранилище CASC (код {})",
+                         GetCascError());
+            return 1;
+        }
+        const std::unique_ptr<void, StorageCloser> storage(storageHandle);
+
+        std::error_code ec;
+        fs::create_directories(config.destination, ec);
+        if (ec)
+        {
+            UC_LOG_ERROR(LogCategory::Extractor, "Не удалось создать папку-приемник: {}", ec.message());
+            return 1;
+        }
+
+        DWORD totalCount = 0;
+        CascGetStorageInfo(storage.get(), CascStorageTotalFileCount, &totalCount,
+                           sizeof(totalCount), nullptr);
+        UC_LOG_INFO(LogCategory::Extractor, "Файлов в хранилище: {}", totalCount);
+
+        CASC_FIND_DATA findData{};
+        const HANDLE findHandle = CascFindFirstFile(
+            storage.get(), "*", &findData, listfile.empty() ? nullptr : listfile.c_str());
+        if (findHandle == INVALID_HANDLE_VALUE)
+        {
+            UC_LOG_ERROR(LogCategory::Extractor, "Не удалось получить список файлов (код {})",
+                         GetCascError());
+            return 1;
+        }
+        const std::unique_ptr<void, FindCloser> find(findHandle);
+
+        Statistics statistics;
+        std::unordered_set<std::string> processed;  // имя может встречаться для нескольких локалей
+        std::vector<char> buffer(1024 * 1024);
+        std::map<std::string, UnknownSignature> unknownSignatures;
+
+        do
+        {
+            const std::string name = findData.szFileName;
+            if (!processed.insert(name).second)
+                continue;
+
+            if (!findData.bFileAvailable)
+            {
+                ++statistics.missing;
+                continue;
+            }
+
+            const fs::path relative = ToRelativePath(name);
+            if (relative.empty())
+            {
+                ++statistics.failed;
+                UC_LOG_WARN(LogCategory::Extractor, "Недопустимое имя файла: '{}'", name);
+                continue;
+            }
+
+            std::string error;
+            std::string unknown;
+            DWORD cascError = ERROR_SUCCESS;
+
+            HANDLE fileHandle = nullptr;
+            // По идентификатору файл открывается надёжнее, чем по имени из списка.
+            const bool hasDataId = findData.dwFileDataId != CASC_INVALID_ID;
+            const void* openName = hasDataId
+                ? static_cast<const void*>(CASC_FILE_DATA_ID(findData.dwFileDataId))
+                : static_cast<const void*>(findData.szFileName);
+            const DWORD openType = hasDataId ? CASC_OPEN_BY_FILEID : CASC_OPEN_BY_NAME;
+
+            if (CascOpenFile(storage.get(), openName, CASC_LOCALE_ALL,
+                             openType | CASC_STRICT_DATA_CHECK, &fileHandle))
+            {
+                const std::unique_ptr<void, FileCloser> file(fileHandle);
+                error = CopyToDisk(file.get(), config.destination / relative,
+                                   findData.NameType != CascNameFull, buffer, cascError, unknown);
+            }
+            else
+            {
+                cascError = GetCascError();
+                error = "не удалось открыть";
+            }
+
+            if (stopRequested != 0)
+                break;
+
+            if (error.empty())
+            {
+                if (!unknown.empty())
+                {
+                    UnknownSignature& entry = unknownSignatures[unknown];
+                    if (entry.count++ == 0)
+                        entry.example = name;
+                }
+
+                if (++statistics.extracted % 1000 == 0)
+                    UC_LOG_INFO(LogCategory::Extractor, "Извлечено файлов: {}", statistics.extracted);
+            }
+            else if (cascError == ERROR_FILE_ENCRYPTED)
+            {
+                ++statistics.encrypted;
+                UC_LOG_DEBUG(LogCategory::Extractor, "Нет ключа расшифровки: '{}'", name);
+            }
+            else if (cascError == ERROR_FILE_OFFLINE)
+            {
+                ++statistics.missing;
+            }
+            else
+            {
+                ++statistics.failed;
+                UC_LOG_WARN(LogCategory::Extractor, "'{}': {} (код CASC {})", name, error, cascError);
+            }
+        }
+        while (stopRequested == 0 && CascFindNextFile(find.get(), &findData));
+
+        UC_LOG_INFO(LogCategory::Extractor,
+                    "Извлечено: {}, отсутствует локально: {}, зашифровано: {}, ошибок: {}",
+                    statistics.extracted, statistics.missing, statistics.encrypted,
+                    statistics.failed);
+
+        for (const auto& [signature, entry] : unknownSignatures)
+        {
+            UC_LOG_INFO(LogCategory::Extractor,
+                        "Формат не распознан (.dat): начало {}, файлов {}, пример '{}'",
+                        signature, entry.count, entry.example);
+        }
+
+        if (stopRequested != 0)
+        {
+            UC_LOG_WARN(LogCategory::Extractor, "Распаковка прервана пользователем");
+            return 1;
+        }
+
+        return statistics.failed == 0 ? 0 : 2;
+    }
+}
+
+int main()
+{
+#ifdef _WIN32
+    SetConsoleOutputCP(CP_UTF8);
+    SetConsoleCP(CP_UTF8);
+#endif
+
+    using namespace UnrealCore::Logging;
+    using namespace UnrealCore::Config;
+
+    // Загружаем extractor.conf рядом с exe.
+    const ConfigLoadResult configResult = LoadConfig();
+    if (!Log::Init(configResult.config))
+    {
+        UC_LOG_ERROR(LogCategory::Extractor,
+                     "Не удалось открыть файл журнала '{}'", configResult.config.filePath);
+    }
+
+    UC_LOG_PLAIN(LogCategory::Extractor, "");
+    UC_LOG_PLAIN(LogCategory::Extractor, "UnrealCore Extractor");
+    UC_LOG_PLAIN(LogCategory::Extractor, "Revision: {}", REVISION_ID);
+    UC_LOG_PLAIN(LogCategory::Extractor, "Branch:   {}", REVISION_BRANCH);
+    UC_LOG_PLAIN(LogCategory::Extractor, "Date:     {}", REVISION_DATE);
+    UC_LOG_PLAIN(LogCategory::Extractor, "Built:    {}", REVISION_TIME);
+    UC_LOG_PLAIN(LogCategory::Extractor, "");
+    UC_LOG_PLAIN(LogCategory::Extractor, "Submodules:");
+    UC_LOG_PLAIN(LogCategory::Extractor, "  casclib             {}", CASCLIB_SUBMODULE_VERSION);
+    UC_LOG_PLAIN(LogCategory::Extractor, "  fmt                 {}", FMT_SUBMODULE_VERSION);
+    UC_LOG_PLAIN(LogCategory::Extractor, "");
+
+    for (const std::string& warning : configResult.warnings)
+        UC_LOG_WARN(LogCategory::Extractor, "{}", warning);
+
+    std::signal(SIGINT, RequestStop);
+    std::signal(SIGTERM, RequestStop);
+
+    int exitCode = 1;
+    try
+    {
+        exitCode = Extract(configResult.extractor);
+    }
+    catch (const std::exception& exception)
+    {
+        UC_LOG_ERROR(LogCategory::Extractor, "Распаковка прервана: {}", exception.what());
+    }
+
+    Log::Flush();
+    Log::Shutdown();
+
+    return exitCode;
+}

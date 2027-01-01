@@ -14,6 +14,7 @@ namespace UnrealCore::Logging::LogCategory
     inline constexpr std::string_view Server = "server";          // общие сообщения сервера
     inline constexpr std::string_view AuthServer = "auth";        // authserver
     inline constexpr std::string_view WorldServer = "world";      // worldserver
+    inline constexpr std::string_view Extractor = "extractor";    // extractor
     inline constexpr std::string_view Database = "database";      // работа с БД
     inline constexpr std::string_view Network = "network";        // сетевой обмен
     inline constexpr std::string_view Script = "script";          // скрипты

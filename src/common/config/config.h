@@ -22,12 +22,25 @@ namespace UnrealCore::Config
         Prod   // отсутствие выбранного типа СУБД — ошибка запуска
     };
 
+    // Параметры распаковки CASC (секция [extractor], см. extractor.conf).
+    // Относительные пути отсчитываются от каталога файла конфигурации.
+    struct ExtractorConfig
+    {
+        std::filesystem::path source;       // ключ source: папка с хранилищем CASC
+        std::filesystem::path destination;  // ключ destination: папка для распакованных файлов
+        // Ключ listfile_url: откуда скачать список имён, если его нет рядом с exe.
+        // Пустое значение отключает загрузку.
+        std::string listfileUrl =
+            "https://github.com/wowdev/wow-listfile/releases/latest/download/community-listfile-withcapitals.csv";
+    };
+
     // Результат загрузки конфигурации бинарника из файла (логирование и СУБД).
     struct ConfigLoadResult
     {
         Logging::LogConfig config;          // конфигурация логирования (умолчания + файл)
         Database::DatabaseConfig database;  // параметры подключения к выбранной СУБД
         ServerMode mode{ServerMode::Prod};  // режим работы (секция [server], ключ mode)
+        ExtractorConfig extractor;          // параметры распаковки CASC
         std::vector<std::string> warnings;  // предупреждения о некорректных строках/ключах
         std::filesystem::path configPath;   // путь к используемому файлу (пусто, если не найден)
         std::filesystem::path logFilePath;  // итоговый путь к файлу журнала (пусто, если файл выключен)

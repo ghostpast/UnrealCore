@@ -87,16 +87,19 @@ namespace UnrealCore::Config
             KeywordHash("crl_file"),
             KeywordHash("database"),
             KeywordHash("database.ssl"),
+            KeywordHash("destination"),
             KeywordHash("dev"),
             KeywordHash("directory"),
             KeywordHash("disable"),
             KeywordHash("enabled"),
+            KeywordHash("extractor"),
             KeywordHash("false"),
             KeywordHash("file"),
             KeywordHash("general"),
             KeywordHash("host"),
             KeywordHash("key_file"),
             KeywordHash("level"),
+            KeywordHash("listfile_url"),
             KeywordHash("mariadb"),
             KeywordHash("max_backups"),
             KeywordHash("max_size_mb"),
@@ -116,6 +119,7 @@ namespace UnrealCore::Config
             KeywordHash("require"),
             KeywordHash("server"),
             KeywordHash("show_level"),
+            KeywordHash("source"),
             KeywordHash("source_location"),
             KeywordHash("stderr_for_errors"),
             KeywordHash("thread_id"),
@@ -455,6 +459,30 @@ namespace UnrealCore::Config
                 break;
             }
 
+            // Секция [extractor]: папки распаковки CASC.
+            case KeywordHash("extractor"):
+            {
+                // Файл конфигурации в UTF-8: путь создаётся из u8string, чтобы
+                // не-ASCII символы не искажались кодовой страницей Windows.
+                const std::u8string path(value.begin(), value.end());
+                switch (KeywordHash(key))
+                {
+                case KeywordHash("source"):
+                    result.extractor.source = std::filesystem::path(path);
+                    break;
+                case KeywordHash("destination"):
+                    result.extractor.destination = std::filesystem::path(path);
+                    break;
+                case KeywordHash("listfile_url"):
+                    result.extractor.listfileUrl = std::string(value);
+                    break;
+                default:
+                    warn(static_cast<int>(lineNumber), "неизвестный ключ в секции [extractor]: '" + key + "'");
+                    break;
+                }
+                break;
+            }
+
             // Секции [database] и [database.ssl]: параметры подключения к СУБД.
             case KeywordHash("database"):
             {
@@ -737,6 +765,18 @@ namespace UnrealCore::Config
                 result.warnings.push_back(
                     "конфигурация СУБД: для MSSQL допустим только режим TLS 'prefer' "
                     "(шифрование задаётся в freetds.conf)");
+            }
+        }
+
+        // Относительные пути [extractor] отсчитываются так же, как file.directory.
+        for (std::filesystem::path* path : {&result.extractor.source, &result.extractor.destination})
+        {
+            if (!path->empty() && path->is_relative())
+            {
+                const std::filesystem::path base =
+                    baseDirectory.empty() ? ExecutableDirectory() : baseDirectory;
+                if (!base.empty())
+                    *path = base / *path;
             }
         }
 
