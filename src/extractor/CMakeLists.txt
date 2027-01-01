@@ -1,7 +1,7 @@
 add_executable(extractor main.cpp download.cpp download.h)
 
-# OpenSSL нужен для загрузки списка имён по HTTPS.
-target_link_libraries(extractor PRIVATE common casc::casc httplib::httplib openssl::ssl openssl::crypto)
+# httplib (вместе с OpenSSL) нужен для загрузки списка имён по HTTPS.
+target_link_libraries(extractor PRIVATE common casc::casc httplib::httplib)
 
 add_custom_command(TARGET extractor POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
