@@ -22,7 +22,7 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
     add_compile_options(-finput-charset=UTF-8)
 endif()
 
-# --- Генерация revision.h ---
+# --- Информация о сборке для revision.h ---
 find_package(Git QUIET)
 
 if(GIT_EXECUTABLE)
@@ -61,11 +61,7 @@ endif()
 
 string(TIMESTAMP REVISION_TIME "%Y-%m-%d %H:%M:%S")
 
-configure_file(
-        ${CMAKE_SOURCE_DIR}/src/common/revision/revision.h.in
-        ${CMAKE_BINARY_DIR}/src/common/revision.h
-        @ONLY
-)
+# revision.h генерируется в src/common/CMakeLists.txt.
 # --- конец генерации ---
 
 add_subdirectory(src/deps/build/openssl)

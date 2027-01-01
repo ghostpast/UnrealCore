@@ -51,6 +51,68 @@ target_sources(common PRIVATE
         logging/LogMessage.h
 )
 
+# --- revision.h: версии подмодулей и информация о сборке ---
+# Версии подмодулей из src/deps читаются из их собственных файлов.
+set(_deps_dir "${CMAKE_SOURCE_DIR}/src/deps")
+
+# Первая подстрока файла, подходящая под regex; в out_var попадает первая группа.
+function(uc_read_version out_var file regex)
+    set(value "unknown")
+    if(EXISTS "${file}")
+        file(STRINGS "${file}" lines REGEX "${regex}")
+        if(lines MATCHES "${regex}")
+            set(value "${CMAKE_MATCH_1}")
+        endif()
+        # После обновления подмодуля CMake перечитает версию сам.
+        set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${file}")
+    endif()
+    set(${out_var} "${value}" PARENT_SCOPE)
+endfunction()
+
+# asio: ASIO_VERSION = major * 100000 + minor * 100 + patch
+uc_read_version(_asio "${_deps_dir}/asio/include/asio/version.hpp" "#define ASIO_VERSION ([0-9]+)")
+set(ASIO_SUBMODULE_VERSION "unknown")
+if(NOT _asio STREQUAL "unknown")
+    math(EXPR _major "${_asio} / 100000")
+    math(EXPR _minor "${_asio} / 100 % 1000")
+    math(EXPR _patch "${_asio} % 100")
+    set(ASIO_SUBMODULE_VERSION "${_major}.${_minor}.${_patch}")
+endif()
+
+# fmt: FMT_VERSION = major * 10000 + minor * 100 + patch
+uc_read_version(_fmt "${_deps_dir}/fmt/include/fmt/base.h" "#define FMT_VERSION ([0-9]+)")
+set(FMT_SUBMODULE_VERSION "unknown")
+if(NOT _fmt STREQUAL "unknown")
+    math(EXPR _major "${_fmt} / 10000")
+    math(EXPR _minor "${_fmt} / 100 % 100")
+    math(EXPR _patch "${_fmt} % 100")
+    set(FMT_SUBMODULE_VERSION "${_major}.${_minor}.${_patch}")
+endif()
+
+uc_read_version(_major "${_deps_dir}/openssl/VERSION.dat" "^MAJOR=([0-9]+)")
+uc_read_version(_minor "${_deps_dir}/openssl/VERSION.dat" "^MINOR=([0-9]+)")
+uc_read_version(_patch "${_deps_dir}/openssl/VERSION.dat" "^PATCH=([0-9]+)")
+set(OPENSSL_SUBMODULE_VERSION "${_major}.${_minor}.${_patch}")
+
+set(_mariadb "${_deps_dir}/mariadb-connector-c/CMakeLists.txt")
+uc_read_version(_major "${_mariadb}" "CPACK_PACKAGE_VERSION_MAJOR ([0-9]+)")
+uc_read_version(_minor "${_mariadb}" "CPACK_PACKAGE_VERSION_MINOR ([0-9]+)")
+uc_read_version(_patch "${_mariadb}" "CPACK_PACKAGE_VERSION_PATCH ([0-9]+)")
+set(MARIADB_SUBMODULE_VERSION "${_major}.${_minor}.${_patch}")
+
+uc_read_version(LIBPQ_SUBMODULE_VERSION "${_deps_dir}/libpq/configure.ac"
+        "AC_INIT\\(\\[PostgreSQL\\], \\[([^]]+)\\]")
+uc_read_version(FREETDS_SUBMODULE_VERSION "${_deps_dir}/freetds/configure.ac"
+        "AC_INIT\\(FreeTDS, ([^)]+)\\)")
+
+# Git-переменные REVISION_* заданы в корневом CMakeLists.txt.
+configure_file(
+        ${CMAKE_CURRENT_SOURCE_DIR}/revision/revision.h.in
+        ${CMAKE_BINARY_DIR}/src/common/revision.h
+        @ONLY
+)
+# --- конец генерации ---
+
 # --- MariaDB Connector/C: динамическая сборка ---
 set(WITH_UNIT_TESTS OFF CACHE BOOL "" FORCE)
 set(WITH_MYSQLCOMPAT OFF CACHE BOOL "" FORCE)

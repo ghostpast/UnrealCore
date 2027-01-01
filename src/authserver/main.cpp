@@ -44,6 +44,14 @@ int main() {
     UC_LOG_PLAIN(LogCategory::AuthServer, "Date:     {}", REVISION_DATE);
     UC_LOG_PLAIN(LogCategory::AuthServer, "Built:    {}", REVISION_TIME);
     UC_LOG_PLAIN(LogCategory::AuthServer, "");
+    UC_LOG_PLAIN(LogCategory::AuthServer, "Submodules:");
+    UC_LOG_PLAIN(LogCategory::AuthServer, "  asio                {}", ASIO_SUBMODULE_VERSION);
+    UC_LOG_PLAIN(LogCategory::AuthServer, "  fmt                 {}", FMT_SUBMODULE_VERSION);
+    UC_LOG_PLAIN(LogCategory::AuthServer, "  openssl             {}", OPENSSL_SUBMODULE_VERSION);
+    UC_LOG_PLAIN(LogCategory::AuthServer, "  mariadb-connector-c {}", MARIADB_SUBMODULE_VERSION);
+    UC_LOG_PLAIN(LogCategory::AuthServer, "  libpq               {}", LIBPQ_SUBMODULE_VERSION);
+    UC_LOG_PLAIN(LogCategory::AuthServer, "  freetds             {}", FREETDS_SUBMODULE_VERSION);
+    UC_LOG_PLAIN(LogCategory::AuthServer, "");
     
     for (const std::string& warning : configResult.warnings)
         UC_LOG_WARN(LogCategory::AuthServer, "{}", warning);
