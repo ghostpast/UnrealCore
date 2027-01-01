@@ -5,7 +5,7 @@
 
 #pragma once
 
-#include "../DatabaseConfig.h"
+#include "../IDatabaseConnection.h"
 #include "MsSqlResult.h"
 
 #include <ctpublic.h>

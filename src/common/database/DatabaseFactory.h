@@ -5,7 +5,6 @@
 
 #pragma once
 
-#include "DatabaseConfig.h"
 #include "IDatabaseConnection.h"
 
 #include <memory>

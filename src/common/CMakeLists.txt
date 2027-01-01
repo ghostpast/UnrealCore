@@ -26,7 +26,6 @@ add_library(common SHARED
 # Заголовки перечислены, чтобы IDE относила их к цели common.
 target_sources(common PRIVATE
         config/config.h
-        database/DatabaseConfig.h
         database/DatabaseFactory.h
         database/IDatabaseConnection.h
         database/IDatabaseResult.h

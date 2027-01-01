@@ -5,7 +5,7 @@
 
 #pragma once
 
-#include "database/DatabaseConfig.h"
+#include "database/IDatabaseConnection.h"
 #include "logging/Log.h"
 
 #include <filesystem>
