@@ -199,6 +199,9 @@ namespace UnrealCore::Logging
                 else
                 {
                     WriteToAppenders(message);
+                    // Сразу сбрасываем буферы, чтобы сообщение появилось
+                    // в файле во время работы, а не при остановке.
+                    FlushAppenders();
                 }
             }
 
@@ -352,6 +355,9 @@ namespace UnrealCore::Logging
                         batch.swap(m_queue);
                         lock.unlock();
                         WriteBatch(batch);
+                        // Один сброс на пачку: файл обновляется по ходу работы
+                        // без обращения к диску на каждое сообщение.
+                        FlushAppenders();
                         lock.lock();
                         continue;
                     }

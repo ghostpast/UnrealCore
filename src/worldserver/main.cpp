@@ -28,14 +28,6 @@ int main() {
     using namespace UnrealCore::Logging;
     using namespace UnrealCore::Config;
  
-    UC_LOG_PLAIN(LogCategory::WorldServer, "");
-    UC_LOG_PLAIN(LogCategory::WorldServer, "UnrealCore WorldServer");
-    UC_LOG_PLAIN(LogCategory::WorldServer, "Revision: {}", REVISION_ID);
-    UC_LOG_PLAIN(LogCategory::WorldServer, "Branch:   {}", REVISION_BRANCH);
-    UC_LOG_PLAIN(LogCategory::WorldServer, "Date:     {}", REVISION_DATE);
-    UC_LOG_PLAIN(LogCategory::WorldServer, "Built:    {}", REVISION_TIME);
-    UC_LOG_PLAIN(LogCategory::WorldServer, "");
-    
     // Загружаем конфигурацию (worldserver.conf рядом с exe); при отсутствии файла
     // используются значения по умолчанию.
     const ConfigLoadResult configResult = LoadConfig();
@@ -45,6 +37,14 @@ int main() {
                      "Не удалось открыть файл журнала '{}'", configResult.config.filePath);
     }
 
+    UC_LOG_PLAIN(LogCategory::WorldServer, "");
+    UC_LOG_PLAIN(LogCategory::WorldServer, "UnrealCore WorldServer");
+    UC_LOG_PLAIN(LogCategory::WorldServer, "Revision: {}", REVISION_ID);
+    UC_LOG_PLAIN(LogCategory::WorldServer, "Branch:   {}", REVISION_BRANCH);
+    UC_LOG_PLAIN(LogCategory::WorldServer, "Date:     {}", REVISION_DATE);
+    UC_LOG_PLAIN(LogCategory::WorldServer, "Built:    {}", REVISION_TIME);
+    UC_LOG_PLAIN(LogCategory::WorldServer, "");
+    
     for (const std::string& warning : configResult.warnings)
         UC_LOG_WARN(LogCategory::WorldServer, "{}", warning);
 

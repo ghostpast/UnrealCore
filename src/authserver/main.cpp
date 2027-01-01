@@ -28,14 +28,6 @@ int main() {
     using namespace UnrealCore::Logging;
     using namespace UnrealCore::Config;
 
-    UC_LOG_PLAIN(LogCategory::AuthServer, "");
-    UC_LOG_PLAIN(LogCategory::AuthServer, "UnrealCore AuthServer");
-    UC_LOG_PLAIN(LogCategory::AuthServer, "Revision: {}", REVISION_ID);
-    UC_LOG_PLAIN(LogCategory::AuthServer, "Branch:   {}", REVISION_BRANCH);
-    UC_LOG_PLAIN(LogCategory::AuthServer, "Date:     {}", REVISION_DATE);
-    UC_LOG_PLAIN(LogCategory::AuthServer, "Built:    {}", REVISION_TIME);
-    UC_LOG_PLAIN(LogCategory::AuthServer, "");
-    
     // Загружаем конфигурацию (authserver.conf рядом с exe); при отсутствии файла
     // используются значения по умолчанию.
     const ConfigLoadResult configResult = LoadConfig();
@@ -45,6 +37,14 @@ int main() {
                      "Не удалось открыть файл журнала '{}'", configResult.config.filePath);
     }
 
+    UC_LOG_PLAIN(LogCategory::AuthServer, "");
+    UC_LOG_PLAIN(LogCategory::AuthServer, "UnrealCore AuthServer");
+    UC_LOG_PLAIN(LogCategory::AuthServer, "Revision: {}", REVISION_ID);
+    UC_LOG_PLAIN(LogCategory::AuthServer, "Branch:   {}", REVISION_BRANCH);
+    UC_LOG_PLAIN(LogCategory::AuthServer, "Date:     {}", REVISION_DATE);
+    UC_LOG_PLAIN(LogCategory::AuthServer, "Built:    {}", REVISION_TIME);
+    UC_LOG_PLAIN(LogCategory::AuthServer, "");
+    
     for (const std::string& warning : configResult.warnings)
         UC_LOG_WARN(LogCategory::AuthServer, "{}", warning);
 
