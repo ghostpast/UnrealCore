@@ -98,6 +98,7 @@ namespace UnrealCore::Config
             KeywordHash("general"),
             KeywordHash("host"),
             KeywordHash("key_file"),
+            KeywordHash("keys_url"),
             KeywordHash("level"),
             KeywordHash("listfile_url"),
             KeywordHash("mariadb"),
@@ -472,6 +473,9 @@ namespace UnrealCore::Config
                     break;
                 case KeywordHash("destination"):
                     result.extractor.destination = std::filesystem::path(path);
+                    break;
+                case KeywordHash("keys_url"):
+                    result.extractor.keysUrl = std::string(value);
                     break;
                 case KeywordHash("listfile_url"):
                     result.extractor.listfileUrl = std::string(value);

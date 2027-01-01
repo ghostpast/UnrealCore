@@ -28,6 +28,10 @@ namespace UnrealCore::Config
     {
         std::filesystem::path source;       // ключ source: папка с хранилищем CASC
         std::filesystem::path destination;  // ключ destination: папка для распакованных файлов
+        // Ключ keys_url: откуда скачать ключи расшифровки, если их нет рядом с exe.
+        // Пустое значение отключает загрузку.
+        std::string keysUrl =
+            "https://raw.githubusercontent.com/wowdev/TACTKeys/master/WoW.txt";
         // Ключ listfile_url: откуда скачать список имён, если его нет рядом с exe.
         // Пустое значение отключает загрузку.
         std::string listfileUrl =

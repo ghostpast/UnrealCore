@@ -38,6 +38,9 @@ namespace
     // Список имён «FileDataID;путь»; лежит рядом с exe, при отсутствии скачивается.
     constexpr std::string_view ListFileName = "community-listfile-withcapitals.csv";
 
+    // Ключи расшифровки «имя ключа  ключ»; лежат рядом с exe, при отсутствии скачиваются.
+    constexpr std::string_view KeyFileName = "tactkeys-wow.txt";
+
     volatile std::sig_atomic_t stopRequested = 0;
 
     extern "C" void RequestStop(int)
@@ -257,6 +260,12 @@ namespace
             {"\4\0\0\0\xb4\x64\x2c\x93"sv, ".wwf"},
             {"bplist"sv, ".plist"},
             {"SCN0"sv, ".scn"},
+            // Найдены в клиенте 1.60.1: первые три сверены с файлами, имеющими имя в списке
+            {"TAFG"sv, ".bls"},                          // шейдеры
+            {"m3S2"sv, ".mtl3lib"},                      // материалы M3
+            {"\4\0\3\0\xb4\x64\x2c\x93"sv, ".pvdata"},   // объёмы частиц
+            {"*QIL"sv, ".wlw"},                          // жидкости (LIQ*)
+            {"TVFS"sv, ".tvfs"},                         // служебные манифесты CASC
         };
 
         for (const Signature& signature : signatures)
@@ -387,6 +396,61 @@ namespace
         return error;
     }
 
+    // Скачивает файл, если его ещё нет и задан адрес. Возвращает false только
+    // при неудачной загрузке; причина записывается в журнал.
+    bool EnsureDownloaded(const fs::path& path, const std::string& url, std::string_view title)
+    {
+        std::error_code ec;
+        if (url.empty() || fs::is_regular_file(path, ec))
+            return true;
+
+        UC_LOG_INFO(LogCategory::Extractor, "Загрузка ({}): {}", title, url);
+        std::string error;
+        if (UnrealCore::Extractor::DownloadFile(url, path, stopRequested, error))
+            return true;
+
+        UC_LOG_ERROR(LogCategory::Extractor, "Не удалось скачать {}: {}", title, error);
+        return false;
+    }
+
+    // Добавляет ключи расшифровки к встроенным в CascLib. Без них распаковка
+    // продолжается: зашифрованные файлы будут посчитаны отдельно.
+    void ImportKeys(HANDLE storage, const std::string& url)
+    {
+        const fs::path path = UnrealCore::Config::ExecutableDirectory() / KeyFileName;
+        std::error_code ec;
+        if (!EnsureDownloaded(path, url, "ключи расшифровки")
+            || !fs::is_regular_file(path, ec))
+        {
+            UC_LOG_WARN(LogCategory::Extractor,
+                        "Ключи расшифровки не загружены, используются только встроенные в CascLib");
+            return;
+        }
+
+        const std::string file = path.string();
+        if (CascImportKeysFromFile(storage, file.c_str()))
+            UC_LOG_INFO(LogCategory::Extractor, "Ключи расшифровки: {}", ToUtf8(path));
+        else
+            UC_LOG_WARN(LogCategory::Extractor, "Не удалось прочитать ключи из {} (код {})",
+                        ToUtf8(path), GetCascError());
+    }
+
+    // Число записей, которые выдаст перебор хранилища: нужно для процента готовности.
+    // Список имён на количество не влияет, поэтому здесь он не подключается.
+    std::size_t CountEntries(HANDLE storage)
+    {
+        CASC_FIND_DATA findData{};
+        const HANDLE findHandle = CascFindFirstFile(storage, "*", &findData, nullptr);
+        if (findHandle == INVALID_HANDLE_VALUE)
+            return 0;
+        const std::unique_ptr<void, FindCloser> find(findHandle);
+
+        std::size_t count = 1;
+        while (stopRequested == 0 && CascFindNextFile(find.get(), &findData))
+            ++count;
+        return count;
+    }
+
     int Extract(const UnrealCore::Config::ExtractorConfig& config)
     {
         if (config.source.empty() || config.destination.empty())
@@ -406,20 +470,10 @@ namespace
         // поэтому наличие файла проверяется заранее.
         const fs::path listfilePath = UnrealCore::Config::ExecutableDirectory() / ListFileName;
         std::string listfile;
-        std::error_code listfileError;
-        if (!fs::is_regular_file(listfilePath, listfileError) && !config.listfileUrl.empty())
-        {
-            UC_LOG_INFO(LogCategory::Extractor, "Загрузка списка имён: {}", config.listfileUrl);
-            std::string downloadError;
-            if (!UnrealCore::Extractor::DownloadFile(config.listfileUrl, listfilePath,
-                                                     stopRequested, downloadError))
-            {
-                UC_LOG_ERROR(LogCategory::Extractor, "Не удалось скачать список имён: {}",
-                             downloadError);
-                return 1;
-            }
-        }
+        if (!EnsureDownloaded(listfilePath, config.listfileUrl, "список имён"))
+            return 1;
 
+        std::error_code listfileError;
         if (fs::is_regular_file(listfilePath, listfileError))
         {
             listfile = listfilePath.string();
@@ -441,6 +495,10 @@ namespace
         }
         const std::unique_ptr<void, StorageCloser> storage(storageHandle);
 
+        ImportKeys(storage.get(), config.keysUrl);
+        if (stopRequested != 0)
+            return 1;
+
         std::error_code ec;
         fs::create_directories(config.destination, ec);
         if (ec)
@@ -453,6 +511,11 @@ namespace
         CascGetStorageInfo(storage.get(), CascStorageTotalFileCount, &totalCount,
                            sizeof(totalCount), nullptr);
         UC_LOG_INFO(LogCategory::Extractor, "Файлов в хранилище: {}", totalCount);
+
+        UC_LOG_INFO(LogCategory::Extractor, "Подсчёт записей хранилища...");
+        const std::size_t entryCount = CountEntries(storage.get());
+        std::size_t processedCount = 0;
+        std::size_t reportedPercent = 0;
 
         CASC_FIND_DATA findData{};
         const HANDLE findHandle = CascFindFirstFile(
@@ -472,6 +535,18 @@ namespace
 
         do
         {
+            // Процент учитывает и пропущенные записи, поэтому всегда доходит до 100.
+            if (entryCount != 0)
+            {
+                const std::size_t percent = ++processedCount * 100 / entryCount;
+                if (percent > reportedPercent)
+                {
+                    reportedPercent = percent;
+                    UC_LOG_INFO(LogCategory::Extractor, "Готово: {}% (извлечено файлов: {})",
+                                percent, statistics.extracted);
+                }
+            }
+
             const std::string name = findData.szFileName;
             if (!processed.insert(name).second)
                 continue;
@@ -527,8 +602,7 @@ namespace
                         entry.example = name;
                 }
 
-                if (++statistics.extracted % 1000 == 0)
-                    UC_LOG_INFO(LogCategory::Extractor, "Извлечено файлов: {}", statistics.extracted);
+                ++statistics.extracted;
             }
             else if (cascError == ERROR_FILE_ENCRYPTED)
             {
