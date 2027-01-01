@@ -1,0 +1,60 @@
+cmake_minimum_required(VERSION 4.5.2)
+project(casclib_build C CXX)
+
+set(CASCLIB_ROOT ${CMAKE_CURRENT_SOURCE_DIR}/../../casclib)
+
+if(NOT EXISTS ${CASCLIB_ROOT}/CMakeLists.txt OR
+   NOT EXISTS ${CASCLIB_ROOT}/src/CascLib.h)
+    message(FATAL_ERROR "submodule src/deps/casclib не инициализирован")
+endif()
+
+if(NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
+    message(FATAL_ERROR "поддерживается только 64-bit сборка")
+endif()
+
+# ---- настройки upstream-сборки -------------------------------------------
+# CascLib поставляется с собственным CMakeLists.txt. Переиспользуем его и
+# собираем только разделяемую библиотеку (dll/so) без тестового приложения.
+set(CASC_BUILD_SHARED_LIB ON  CACHE BOOL "" FORCE)
+set(CASC_BUILD_STATIC_LIB OFF CACHE BOOL "" FORCE)
+set(CASC_BUILD_TESTS      OFF CACHE BOOL "" FORCE)
+set(CASC_UNICODE          OFF CACHE BOOL "" FORCE)
+
+# Всегда берём zlib из поставки CascLib, а не найденный в системе.
+set(CMAKE_DISABLE_FIND_PACKAGE_ZLIB ON)
+
+# Upstream объявляет cmake_minimum_required(VERSION 3.2), а CMake 4.x
+# не принимает версии ниже 3.5.
+set(CMAKE_POLICY_VERSION_MINIMUM 3.5)
+
+# Код библиотеки не рассчитан на C++23, поэтому для неё стандарт ниже.
+set(CMAKE_CXX_STANDARD 17)
+
+# EXCLUDE_FROM_ALL отключает upstream-правила install; сама библиотека
+# собирается как зависимость common.
+add_subdirectory(${CASCLIB_ROOT} ${CMAKE_CURRENT_BINARY_DIR}/casclib EXCLUDE_FROM_ALL)
+
+# ---- свойства цели --------------------------------------------------------
+if(NOT TARGET casc)
+    message(FATAL_ERROR "CascLib: upstream-сборка не создала цель casc")
+endif()
+if(NOT TARGET casc::casc)
+    add_library(casc::casc ALIAS casc)
+endif()
+
+set_target_properties(casc PROPERTIES POSITION_INDEPENDENT_CODE ON)
+
+# ---- размещение артефактов ------------------------------------------------
+# DLL на Windows попадает в bin через глобальный CMAKE_RUNTIME_OUTPUT_DIRECTORY,
+# а на Linux .so по умолчанию остаётся в каталоге цели (тип LIBRARY).
+# Направляем обе разделяемые библиотеки в bin, как у остальных подмодулей.
+get_property(_casc_multi_config GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
+if(_casc_multi_config)
+    set(_casc_output_dir "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/$<CONFIG>")
+else()
+    set(_casc_output_dir "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}")
+endif()
+
+set_target_properties(casc PROPERTIES
+        RUNTIME_OUTPUT_DIRECTORY "${_casc_output_dir}"
+        LIBRARY_OUTPUT_DIRECTORY "${_casc_output_dir}")

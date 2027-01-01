@@ -17,3 +17,6 @@
 [submodule "src/deps/fmt"]
 	path = src/deps/fmt
 	url = https://github.com/fmtlib/fmt.git
+[submodule "src/deps/casclib"]
+	path = src/deps/casclib
+	url = https://github.com/ladislav-zezula/CascLib.git
