@@ -596,6 +596,7 @@ int main()
     UC_LOG_PLAIN(LogCategory::Extractor, "");
     UC_LOG_PLAIN(LogCategory::Extractor, "Submodules:");
     UC_LOG_PLAIN(LogCategory::Extractor, "  casclib             {}", CASCLIB_SUBMODULE_VERSION);
+    UC_LOG_PLAIN(LogCategory::Extractor, "  cpp-httplib         {}", HTTPLIB_SUBMODULE_VERSION);
     UC_LOG_PLAIN(LogCategory::Extractor, "  fmt                 {}", FMT_SUBMODULE_VERSION);
     UC_LOG_PLAIN(LogCategory::Extractor, "");
 

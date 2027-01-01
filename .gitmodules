@@ -20,3 +20,6 @@
 [submodule "src/deps/casclib"]
 	path = src/deps/casclib
 	url = https://github.com/ladislav-zezula/CascLib.git
+[submodule "src/deps/cpp-httplib"]
+	path = src/deps/cpp-httplib
+	url = https://github.com/yhirose/cpp-httplib.git

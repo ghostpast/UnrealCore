@@ -97,6 +97,9 @@ set(OPENSSL_SUBMODULE_VERSION "${_major}.${_minor}.${_patch}")
 uc_read_version(CASCLIB_SUBMODULE_VERSION "${_deps_dir}/casclib/src/CascLib.h"
         "#define CASCLIB_VERSION_STRING +\"([^\"]+)\"")
 
+uc_read_version(HTTPLIB_SUBMODULE_VERSION "${_deps_dir}/cpp-httplib/httplib.h"
+        "#define CPPHTTPLIB_VERSION +\"([^\"]+)\"")
+
 set(_mariadb "${_deps_dir}/mariadb-connector-c/CMakeLists.txt")
 uc_read_version(_major "${_mariadb}" "CPACK_PACKAGE_VERSION_MAJOR ([0-9]+)")
 uc_read_version(_minor "${_mariadb}" "CPACK_PACKAGE_VERSION_MINOR ([0-9]+)")
