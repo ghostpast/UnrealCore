@@ -23,6 +23,35 @@ add_library(common SHARED
         database/mssql/MsSqlStatement.cpp
 )
 
+# Заголовки перечислены, чтобы IDE относила их к цели common.
+target_sources(common PRIVATE
+        config/config.h
+        database/DatabaseConfig.h
+        database/DatabaseFactory.h
+        database/IDatabaseConnection.h
+        database/IDatabaseResult.h
+        database/IDatabaseStatement.h
+        database/mariadb/MariaDbConnection.h
+        database/mariadb/MariaDbResult.h
+        database/mariadb/MariaDbStatement.h
+        database/mariadb/MariaDbStmtResult.h
+        database/mssql/MsSqlConnection.h
+        database/mssql/MsSqlResult.h
+        database/mssql/MsSqlSession.h
+        database/mssql/MsSqlStatement.h
+        database/postgresql/PostgreSqlConnection.h
+        database/postgresql/PostgreSqlResult.h
+        database/postgresql/PostgreSqlStatement.h
+        logging/ConsoleAppender.h
+        logging/FileAppender.h
+        logging/ILogAppender.h
+        logging/Log.h
+        logging/LogCategory.h
+        logging/LogFormatter.h
+        logging/LogLevel.h
+        logging/LogMessage.h
+)
+
 # --- MariaDB Connector/C: динамическая сборка ---
 set(WITH_UNIT_TESTS OFF CACHE BOOL "" FORCE)
 set(WITH_MYSQLCOMPAT OFF CACHE BOOL "" FORCE)
