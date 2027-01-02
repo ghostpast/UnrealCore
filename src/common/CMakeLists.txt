@@ -110,6 +110,13 @@ if(NOT _mimalloc STREQUAL "unknown")
     set(MIMALLOC_SUBMODULE_VERSION "${_major}.${_minor}.${_patch}")
 endif()
 
+# oneTBB: версия задана тремя макросами в version.h
+set(_onetbb "${_deps_dir}/onetbb/include/oneapi/tbb/version.h")
+uc_read_version(_major "${_onetbb}" "#define TBB_VERSION_MAJOR +([0-9]+)")
+uc_read_version(_minor "${_onetbb}" "#define TBB_VERSION_MINOR +([0-9]+)")
+uc_read_version(_patch "${_onetbb}" "#define TBB_VERSION_PATCH +([0-9]+)")
+set(ONETBB_SUBMODULE_VERSION "${_major}.${_minor}.${_patch}")
+
 set(_mariadb "${_deps_dir}/mariadb-connector-c/CMakeLists.txt")
 uc_read_version(_major "${_mariadb}" "CPACK_PACKAGE_VERSION_MAJOR ([0-9]+)")
 uc_read_version(_minor "${_mariadb}" "CPACK_PACKAGE_VERSION_MINOR ([0-9]+)")
@@ -194,6 +201,7 @@ target_link_libraries(common PUBLIC
         freetds_ct
         asio
         fmt::fmt
+        TBB::tbb
         openssl::ssl
         openssl::crypto
 )

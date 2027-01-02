@@ -15,6 +15,9 @@
 
 #include <CascLib.h>
 #include <mimalloc.h>
+#include <oneapi/tbb/enumerable_thread_specific.h>
+#include <oneapi/tbb/parallel_pipeline.h>
+#include <oneapi/tbb/task_arena.h>
 
 #include <algorithm>
 #include <csignal>
@@ -316,12 +319,38 @@ namespace
         std::string example;  // имя одного из таких файлов
     };
 
-    // Копирует открытый файл хранилища в target. Данные пишутся во временный
-    // файл, чтобы при ошибке не оставалось обрезанных файлов.
+    // Запись перечисления хранилища, проходящая через конвейер распаковки.
+    struct Job
+    {
+        enum class Kind
+        {
+            Duplicate,    // имя уже встречалось (другая локаль)
+            Missing,      // файла нет в локальном хранилище
+            InvalidName,  // из имени нельзя построить путь
+            Extract
+        };
+
+        Kind kind = Kind::Duplicate;
+        std::size_t number = 0;  // порядковый номер, делает временный файл уникальным
+        std::string name;
+        fs::path relative;
+        DWORD dataId = CASC_INVALID_ID;
+        bool detectExtension = false;
+
+        // Заполняется на этапе копирования.
+        fs::path target;
+        fs::path temporary;
+        std::string error;
+        std::string unknown;
+        DWORD cascError = ERROR_SUCCESS;
+    };
+
+    // Копирует открытый файл хранилища во временный файл temporary. В target его
+    // переименовывает вызывающий; при ошибке временный файл удаляется.
     // Если detectExtension, расширение target заменяется на определённое по содержимому.
     // Возвращает пустую строку при успехе, иначе описание ошибки.
     // В unknown записываются первые байты файла, если формат не распознан.
-    std::string CopyToDisk(HANDLE file, fs::path target, bool detectExtension,
+    std::string CopyToDisk(HANDLE file, const fs::path& temporary, fs::path& target, bool detectExtension,
                            std::vector<char>& buffer, DWORD& cascError, std::string& unknown)
     {
         cascError = ERROR_SUCCESS;
@@ -334,12 +363,9 @@ namespace
         }
 
         std::error_code ec;
-        fs::create_directories(target.parent_path(), ec);
+        fs::create_directories(temporary.parent_path(), ec);
         if (ec)
             return "не удалось создать папку: " + ec.message();
-
-        fs::path temporary = target;
-        temporary += ".part";
 
         std::string error;
         {
@@ -382,13 +408,6 @@ namespace
                 error = "ошибка записи на диск";
             if (error.empty() && total != size)
                 error = "файл прочитан не полностью";
-        }
-
-        if (error.empty())
-        {
-            fs::rename(temporary, target, ec);
-            if (ec)
-                error = "не удалось переименовать временный файл: " + ec.message();
         }
 
         if (!error.empty())
@@ -530,11 +549,81 @@ namespace
         const std::unique_ptr<void, FindCloser> find(findHandle);
 
         Statistics statistics;
-        std::unordered_set<std::string> processed;  // имя может встречаться для нескольких локалей
-        std::vector<char> buffer(1024 * 1024);
         std::map<std::string, UnknownSignature> unknownSignatures;
 
-        do
+        // Конвейер: перечисление (последовательно) -> распаковка и запись
+        // (параллельно) -> переименование и учёт (последовательно, в порядке
+        // перечисления). CascLib позволяет открывать и читать разные файлы одного
+        // локального хранилища из нескольких потоков. Дерево имён она меняет только
+        // внутри CascFindFirstFile, а ключи импортированы выше, то есть до запуска.
+        std::unordered_set<std::string> processed;  // только этап перечисления
+        std::size_t jobNumber = 0;
+        bool hasEntry = true;
+        tbb::enumerable_thread_specific<std::vector<char>> buffers(
+            [] { return std::vector<char>(1024 * 1024); });
+
+        const auto enumerate = [&](tbb::flow_control& control) -> Job
+        {
+            Job job;
+            if (!hasEntry || stopRequested != 0)
+            {
+                control.stop();
+                return job;
+            }
+
+            job.number = ++jobNumber;
+            job.name = findData.szFileName;
+            if (!processed.insert(job.name).second)
+                job.kind = Job::Kind::Duplicate;
+            else if (!findData.bFileAvailable)
+                job.kind = Job::Kind::Missing;
+            else if ((job.relative = ToRelativePath(job.name)).empty())
+                job.kind = Job::Kind::InvalidName;
+            else
+            {
+                job.kind = Job::Kind::Extract;
+                job.dataId = findData.dwFileDataId;
+                job.detectExtension = findData.NameType != CascNameFull;
+            }
+
+            hasEntry = CascFindNextFile(find.get(), &findData);
+            return job;
+        };
+
+        const auto copy = [&](Job job) -> Job
+        {
+            if (job.kind != Job::Kind::Extract || stopRequested != 0)
+                return job;
+
+            // По идентификатору файл открывается надёжнее, чем по имени из списка.
+            const bool hasDataId = job.dataId != CASC_INVALID_ID;
+            const void* openName = hasDataId
+                ? static_cast<const void*>(CASC_FILE_DATA_ID(job.dataId))
+                : static_cast<const void*>(job.name.c_str());
+            const DWORD openType = hasDataId ? CASC_OPEN_BY_FILEID : CASC_OPEN_BY_NAME;
+
+            HANDLE fileHandle = nullptr;
+            if (CascOpenFile(storage.get(), openName, CASC_LOCALE_ALL,
+                             openType | CASC_STRICT_DATA_CHECK, &fileHandle))
+            {
+                const std::unique_ptr<void, FileCloser> file(fileHandle);
+                job.target = config.destination / job.relative;
+                // Разные имена могут давать один путь, поэтому временные файлы
+                // различаются номером.
+                job.temporary = job.target;
+                job.temporary += "." + std::to_string(job.number) + ".part";
+                job.error = CopyToDisk(file.get(), job.temporary, job.target, job.detectExtension,
+                                       buffers.local(), job.cascError, job.unknown);
+            }
+            else
+            {
+                job.cascError = GetCascError();
+                job.error = "не удалось открыть";
+            }
+            return job;
+        };
+
+        const auto finish = [&](Job job)
         {
             // Процент учитывает и пропущенные записи, поэтому всегда доходит до 100.
             if (entryCount != 0)
@@ -548,79 +637,74 @@ namespace
                 }
             }
 
-            const std::string name = findData.szFileName;
-            if (!processed.insert(name).second)
-                continue;
-
-            if (!findData.bFileAvailable)
+            switch (job.kind)
             {
+            case Job::Kind::Duplicate:
+                return;
+            case Job::Kind::Missing:
                 ++statistics.missing;
-                continue;
-            }
-
-            const fs::path relative = ToRelativePath(name);
-            if (relative.empty())
-            {
+                return;
+            case Job::Kind::InvalidName:
                 ++statistics.failed;
-                UC_LOG_WARN(LogCategory::Extractor, "Недопустимое имя файла: '{}'", name);
-                continue;
-            }
-
-            std::string error;
-            std::string unknown;
-            DWORD cascError = ERROR_SUCCESS;
-
-            HANDLE fileHandle = nullptr;
-            // По идентификатору файл открывается надёжнее, чем по имени из списка.
-            const bool hasDataId = findData.dwFileDataId != CASC_INVALID_ID;
-            const void* openName = hasDataId
-                ? static_cast<const void*>(CASC_FILE_DATA_ID(findData.dwFileDataId))
-                : static_cast<const void*>(findData.szFileName);
-            const DWORD openType = hasDataId ? CASC_OPEN_BY_FILEID : CASC_OPEN_BY_NAME;
-
-            if (CascOpenFile(storage.get(), openName, CASC_LOCALE_ALL,
-                             openType | CASC_STRICT_DATA_CHECK, &fileHandle))
-            {
-                const std::unique_ptr<void, FileCloser> file(fileHandle);
-                error = CopyToDisk(file.get(), config.destination / relative,
-                                   findData.NameType != CascNameFull, buffer, cascError, unknown);
-            }
-            else
-            {
-                cascError = GetCascError();
-                error = "не удалось открыть";
-            }
-
-            if (stopRequested != 0)
+                UC_LOG_WARN(LogCategory::Extractor, "Недопустимое имя файла: '{}'", job.name);
+                return;
+            case Job::Kind::Extract:
                 break;
+            }
 
-            if (error.empty())
+            // Переименование идёт здесь, по одному файлу: при совпадении путей
+            // остаётся последний по порядку перечисления.
+            if (job.error.empty() && !job.temporary.empty())
             {
-                if (!unknown.empty())
+                std::error_code renameError;
+                fs::rename(job.temporary, job.target, renameError);
+                if (renameError)
                 {
-                    UnknownSignature& entry = unknownSignatures[unknown];
+                    job.error = "не удалось переименовать временный файл: " + renameError.message();
+                    fs::remove(job.temporary, renameError);
+                }
+            }
+
+            // Прерванные файлы не считаются ни извлечёнными, ни ошибочными.
+            if (stopRequested != 0 && (!job.error.empty() || job.temporary.empty()))
+                return;
+
+            if (job.error.empty())
+            {
+                if (!job.unknown.empty())
+                {
+                    UnknownSignature& entry = unknownSignatures[job.unknown];
                     if (entry.count++ == 0)
-                        entry.example = name;
+                        entry.example = job.name;
                 }
 
                 ++statistics.extracted;
             }
-            else if (cascError == ERROR_FILE_ENCRYPTED)
+            else if (job.cascError == ERROR_FILE_ENCRYPTED)
             {
                 ++statistics.encrypted;
-                UC_LOG_DEBUG(LogCategory::Extractor, "Нет ключа расшифровки: '{}'", name);
+                UC_LOG_DEBUG(LogCategory::Extractor, "Нет ключа расшифровки: '{}'", job.name);
             }
-            else if (cascError == ERROR_FILE_OFFLINE)
+            else if (job.cascError == ERROR_FILE_OFFLINE)
             {
                 ++statistics.missing;
             }
             else
             {
                 ++statistics.failed;
-                UC_LOG_WARN(LogCategory::Extractor, "'{}': {} (код CASC {})", name, error, cascError);
+                UC_LOG_WARN(LogCategory::Extractor, "'{}': {} (код CASC {})",
+                            job.name, job.error, job.cascError);
             }
-        }
-        while (stopRequested == 0 && CascFindNextFile(find.get(), &findData));
+        };
+
+        // Ограничение числа файлов в работе, чтобы память и диск не перегружались.
+        const auto threads = static_cast<std::size_t>(tbb::this_task_arena::max_concurrency());
+        UC_LOG_INFO(LogCategory::Extractor, "Потоков распаковки: {}", threads);
+
+        tbb::parallel_pipeline(threads * 4,
+            tbb::make_filter<void, Job>(tbb::filter_mode::serial_in_order, enumerate)
+            & tbb::make_filter<Job, Job>(tbb::filter_mode::parallel, copy)
+            & tbb::make_filter<Job, void>(tbb::filter_mode::serial_in_order, finish));
 
         UC_LOG_INFO(LogCategory::Extractor,
                     "Извлечено: {}, отсутствует локально: {}, зашифровано: {}, ошибок: {}",
@@ -677,6 +761,7 @@ int main()
     UC_LOG_PLAIN(LogCategory::Extractor, "  cpp-httplib         {}", HTTPLIB_SUBMODULE_VERSION);
     UC_LOG_PLAIN(LogCategory::Extractor, "  fmt                 {}", FMT_SUBMODULE_VERSION);
     UC_LOG_PLAIN(LogCategory::Extractor, "  mimalloc            {}", MIMALLOC_SUBMODULE_VERSION);
+    UC_LOG_PLAIN(LogCategory::Extractor, "  oneTBB              {}", ONETBB_SUBMODULE_VERSION);
     UC_LOG_PLAIN(LogCategory::Extractor, "");
 
     for (const std::string& warning : configResult.warnings)

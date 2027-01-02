@@ -47,6 +47,10 @@ endif()
 
 set_target_properties(tbb PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
+# Библиотека подключается только через цель CMake: без этого заголовки TBB
+# под MSVC добавляют #pragma comment(lib, ...) с именем без пути.
+target_compile_definitions(tbb INTERFACE __TBB_NO_IMPLICIT_LINKAGE=1)
+
 # ---- размещение артефактов ------------------------------------------------
 # DLL на Windows и .so на Linux направляем в bin, как у остальных подмодулей.
 get_property(_onetbb_multi_config GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)

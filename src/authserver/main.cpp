@@ -5,6 +5,7 @@
 
 #include <asio.hpp>
 #include <mimalloc.h>
+#include <oneapi/tbb/version.h>
 #include "database/DatabaseFactory.h"
 #include "database/IDatabaseConnection.h"
 #include "logging/Log.h"
@@ -22,6 +23,8 @@
 int main() {
     // Обращение к mimalloc удерживает зависимость от библиотеки при линковке.
     mi_version();
+    // То же для oneTBB: без обращения компоновщик не добавит зависимость.
+    TBB_runtime_version();
 
 #ifdef _WIN32
     SetConsoleOutputCP(CP_UTF8);
@@ -55,6 +58,7 @@ int main() {
     UC_LOG_PLAIN(LogCategory::AuthServer, "  libpq               {}", LIBPQ_SUBMODULE_VERSION);
     UC_LOG_PLAIN(LogCategory::AuthServer, "  freetds             {}", FREETDS_SUBMODULE_VERSION);
     UC_LOG_PLAIN(LogCategory::AuthServer, "  mimalloc            {}", MIMALLOC_SUBMODULE_VERSION);
+    UC_LOG_PLAIN(LogCategory::AuthServer, "  oneTBB              {}", ONETBB_SUBMODULE_VERSION);
     UC_LOG_PLAIN(LogCategory::AuthServer, "");
     
     for (const std::string& warning : configResult.warnings)
