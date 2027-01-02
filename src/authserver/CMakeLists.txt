@@ -1,6 +1,7 @@
 add_executable(authserver main.cpp)
 
-target_link_libraries(authserver PRIVATE common)
+# mimalloc указан первым: он должен загружаться раньше остальных библиотек.
+target_link_libraries(authserver PRIVATE mimalloc::mimalloc common)
 
 add_custom_command(TARGET authserver POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_if_different

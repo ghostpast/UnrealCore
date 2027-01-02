@@ -100,6 +100,16 @@ uc_read_version(CASCLIB_SUBMODULE_VERSION "${_deps_dir}/casclib/src/CascLib.h"
 uc_read_version(HTTPLIB_SUBMODULE_VERSION "${_deps_dir}/cpp-httplib/httplib.h"
         "#define CPPHTTPLIB_VERSION +\"([^\"]+)\"")
 
+# mimalloc: MI_MALLOC_VERSION = major * 10000 + minor * 100 + patch
+uc_read_version(_mimalloc "${_deps_dir}/mimalloc/include/mimalloc.h" "#define MI_MALLOC_VERSION +([0-9]+)")
+set(MIMALLOC_SUBMODULE_VERSION "unknown")
+if(NOT _mimalloc STREQUAL "unknown")
+    math(EXPR _major "${_mimalloc} / 10000")
+    math(EXPR _minor "${_mimalloc} / 100 % 100")
+    math(EXPR _patch "${_mimalloc} % 100")
+    set(MIMALLOC_SUBMODULE_VERSION "${_major}.${_minor}.${_patch}")
+endif()
+
 set(_mariadb "${_deps_dir}/mariadb-connector-c/CMakeLists.txt")
 uc_read_version(_major "${_mariadb}" "CPACK_PACKAGE_VERSION_MAJOR ([0-9]+)")
 uc_read_version(_minor "${_mariadb}" "CPACK_PACKAGE_VERSION_MINOR ([0-9]+)")

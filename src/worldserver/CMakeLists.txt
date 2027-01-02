@@ -1,6 +1,7 @@
 add_executable(worldserver main.cpp)
 
-target_link_libraries(worldserver PRIVATE common)
+# mimalloc указан первым: он должен загружаться раньше остальных библиотек.
+target_link_libraries(worldserver PRIVATE mimalloc::mimalloc common)
 
 add_custom_command(TARGET worldserver POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_if_different

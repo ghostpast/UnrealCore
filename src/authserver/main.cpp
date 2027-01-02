@@ -4,6 +4,7 @@
 */
 
 #include <asio.hpp>
+#include <mimalloc.h>
 #include "database/DatabaseFactory.h"
 #include "database/IDatabaseConnection.h"
 #include "logging/Log.h"
@@ -19,6 +20,8 @@
 #endif
 
 int main() {
+    // Обращение к mimalloc удерживает зависимость от библиотеки при линковке.
+    mi_version();
 
 #ifdef _WIN32
     SetConsoleOutputCP(CP_UTF8);
@@ -51,6 +54,7 @@ int main() {
     UC_LOG_PLAIN(LogCategory::AuthServer, "  mariadb-connector-c {}", MARIADB_SUBMODULE_VERSION);
     UC_LOG_PLAIN(LogCategory::AuthServer, "  libpq               {}", LIBPQ_SUBMODULE_VERSION);
     UC_LOG_PLAIN(LogCategory::AuthServer, "  freetds             {}", FREETDS_SUBMODULE_VERSION);
+    UC_LOG_PLAIN(LogCategory::AuthServer, "  mimalloc            {}", MIMALLOC_SUBMODULE_VERSION);
     UC_LOG_PLAIN(LogCategory::AuthServer, "");
     
     for (const std::string& warning : configResult.warnings)

@@ -14,6 +14,7 @@
 #include "revision.h"
 
 #include <CascLib.h>
+#include <mimalloc.h>
 
 #include <algorithm>
 #include <csignal>
@@ -645,6 +646,9 @@ namespace
 
 int main()
 {
+    // Обращение к mimalloc удерживает зависимость от библиотеки при линковке.
+    mi_version();
+
 #ifdef _WIN32
     SetConsoleOutputCP(CP_UTF8);
     SetConsoleCP(CP_UTF8);
@@ -672,6 +676,7 @@ int main()
     UC_LOG_PLAIN(LogCategory::Extractor, "  casclib             {}", CASCLIB_SUBMODULE_VERSION);
     UC_LOG_PLAIN(LogCategory::Extractor, "  cpp-httplib         {}", HTTPLIB_SUBMODULE_VERSION);
     UC_LOG_PLAIN(LogCategory::Extractor, "  fmt                 {}", FMT_SUBMODULE_VERSION);
+    UC_LOG_PLAIN(LogCategory::Extractor, "  mimalloc            {}", MIMALLOC_SUBMODULE_VERSION);
     UC_LOG_PLAIN(LogCategory::Extractor, "");
 
     for (const std::string& warning : configResult.warnings)
