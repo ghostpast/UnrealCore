@@ -20,8 +20,15 @@ set(CASC_BUILD_STATIC_LIB OFF CACHE BOOL "" FORCE)
 set(CASC_BUILD_TESTS      OFF CACHE BOOL "" FORCE)
 set(CASC_UNICODE          OFF CACHE BOOL "" FORCE)
 
-# Всегда берём zlib из поставки CascLib, а не найденный в системе.
-set(CMAKE_DISABLE_FIND_PACKAGE_ZLIB ON)
+# zlib берётся из подмодуля src/deps/zlib (см. src/deps/build/zlib), а не из
+# поставки CascLib и не из системы. Пути для find_package(ZLIB) в upstream-сборке
+# заданы заранее, поэтому штатный FindZLIB ничего не ищет и использует уже
+# созданную цель ZLIB::ZLIB. Сама библиотека на этапе конфигурации ещё не собрана.
+if(NOT TARGET ZLIB::ZLIB)
+    message(FATAL_ERROR "CascLib: нет цели ZLIB::ZLIB (проверьте add_subdirectory(src/deps/build/zlib))")
+endif()
+get_target_property(ZLIB_INCLUDE_DIR ZLIB::ZLIB INTERFACE_INCLUDE_DIRECTORIES)
+get_target_property(ZLIB_LIBRARY ZLIB::ZLIB IMPORTED_LOCATION)
 
 # Upstream объявляет cmake_minimum_required(VERSION 3.2), а CMake 4.x
 # не принимает версии ниже 3.5.
@@ -43,6 +50,9 @@ if(NOT TARGET casc::casc)
 endif()
 
 set_target_properties(casc PROPERTIES POSITION_INDEPENDENT_CODE ON)
+
+# zlib должен быть собран и скопирован в bin раньше, чем CascLib.
+add_dependencies(casc zlib_ep zlib_runtime)
 
 # DllMain.c сам объявляет WIN32_LEAN_AND_MEAN, уже заданный для всего проекта
 # (C4005). Предупреждение отключено только для этого файла, подмодуль не меняется.

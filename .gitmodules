@@ -29,3 +29,6 @@
 [submodule "src/deps/onetbb"]
 	path = src/deps/onetbb
 	url = https://github.com/uxlfoundation/oneTBB.git
+[submodule "src/deps/zlib"]
+	path = src/deps/zlib
+	url = https://github.com/madler/zlib.git

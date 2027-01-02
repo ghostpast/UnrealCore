@@ -59,6 +59,7 @@ int main() {
     UC_LOG_PLAIN(LogCategory::WorldServer, "  freetds             {}", FREETDS_SUBMODULE_VERSION);
     UC_LOG_PLAIN(LogCategory::WorldServer, "  mimalloc            {}", MIMALLOC_SUBMODULE_VERSION);
     UC_LOG_PLAIN(LogCategory::WorldServer, "  oneTBB              {}", ONETBB_SUBMODULE_VERSION);
+    UC_LOG_PLAIN(LogCategory::WorldServer, "  zlib                {}", ZLIB_SUBMODULE_VERSION);
     UC_LOG_PLAIN(LogCategory::WorldServer, "");
     
     for (const std::string& warning : configResult.warnings)

@@ -59,6 +59,7 @@ int main() {
     UC_LOG_PLAIN(LogCategory::AuthServer, "  freetds             {}", FREETDS_SUBMODULE_VERSION);
     UC_LOG_PLAIN(LogCategory::AuthServer, "  mimalloc            {}", MIMALLOC_SUBMODULE_VERSION);
     UC_LOG_PLAIN(LogCategory::AuthServer, "  oneTBB              {}", ONETBB_SUBMODULE_VERSION);
+    UC_LOG_PLAIN(LogCategory::AuthServer, "  zlib                {}", ZLIB_SUBMODULE_VERSION);
     UC_LOG_PLAIN(LogCategory::AuthServer, "");
     
     for (const std::string& warning : configResult.warnings)

@@ -128,6 +128,9 @@ uc_read_version(LIBPQ_SUBMODULE_VERSION "${_deps_dir}/libpq/configure.ac"
 uc_read_version(FREETDS_SUBMODULE_VERSION "${_deps_dir}/freetds/configure.ac"
         "AC_INIT\\(FreeTDS, ([^)]+)\\)")
 
+uc_read_version(ZLIB_SUBMODULE_VERSION "${_deps_dir}/zlib/zlib.h"
+        "#define ZLIB_VERSION +\"([^\"]+)\"")
+
 # Git-переменные REVISION_* заданы в корневом CMakeLists.txt.
 configure_file(
         ${CMAKE_CURRENT_SOURCE_DIR}/revision/revision.h.in
@@ -176,14 +179,31 @@ set(CLIENT_PLUGIN_MYSQL_CLEAR_PASSWORD OFF CACHE STRING "" FORCE)
 set(CLIENT_PLUGIN_REMOTE_IO OFF CACHE STRING "" FORCE)
 set(INSTALL_PLUGINDIR "lib/mariadb/plugin" CACHE STRING "" FORCE)
 
+# --- zlib (src/deps/build/zlib) ---
+# Вместо встроенной копии из external/zlib используется подмодуль src/deps/zlib:
+# с WITH_EXTERNAL_ZLIB upstream берёт цель MariaDB::zlib.
+if(NOT TARGET ZLIB::ZLIB)
+    message(FATAL_ERROR "zlib: нет цели ZLIB::ZLIB (проверьте add_subdirectory(src/deps/build/zlib))")
+endif()
+set(WITH_EXTERNAL_ZLIB ON CACHE BOOL "" FORCE)
+# Пока идёт конфигурация MariaDB, в цели только заголовки: под Linux upstream
+# компонует с ней проверочные программы, а libz ещё не собрана.
+add_library(MariaDB::zlib INTERFACE IMPORTED GLOBAL)
+get_target_property(_zlib_include_dir ZLIB::ZLIB INTERFACE_INCLUDE_DIRECTORIES)
+set_target_properties(MariaDB::zlib PROPERTIES
+        INTERFACE_INCLUDE_DIRECTORIES "${_zlib_include_dir}")
+
 add_subdirectory(${CMAKE_SOURCE_DIR}/src/deps/mariadb-connector-c
         ${CMAKE_BINARY_DIR}/src/deps/mariadb-connector-c
         EXCLUDE_FROM_ALL)
 
-# libmariadb компилируется уже с заголовками OpenSSL, поэтому ждём его установки.
-add_dependencies(libmariadb openssl_ep)
+# Проверки конфигурации позади: подключаем к MariaDB::zlib саму библиотеку.
+set_property(TARGET MariaDB::zlib PROPERTY INTERFACE_LINK_LIBRARIES ZLIB::ZLIB)
+
+# libmariadb компилируется уже с заголовками OpenSSL и zlib, поэтому ждём их установки.
+add_dependencies(libmariadb openssl_ep zlib_ep zlib_runtime)
 if(TARGET mariadb_obj)
-    add_dependencies(mariadb_obj openssl_ep)
+    add_dependencies(mariadb_obj openssl_ep zlib_ep)
 endif()
 
 target_include_directories(common PUBLIC

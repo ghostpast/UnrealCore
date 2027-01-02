@@ -917,6 +917,7 @@ int main()
     UC_LOG_PLAIN(LogCategory::Extractor, "  fmt                 {}", FMT_SUBMODULE_VERSION);
     UC_LOG_PLAIN(LogCategory::Extractor, "  mimalloc            {}", MIMALLOC_SUBMODULE_VERSION);
     UC_LOG_PLAIN(LogCategory::Extractor, "  oneTBB              {}", ONETBB_SUBMODULE_VERSION);
+    UC_LOG_PLAIN(LogCategory::Extractor, "  zlib                {}", ZLIB_SUBMODULE_VERSION);
     UC_LOG_PLAIN(LogCategory::Extractor, "");
 
     for (const std::string& warning : configResult.warnings)
