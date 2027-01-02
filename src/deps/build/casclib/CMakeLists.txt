@@ -54,6 +54,23 @@ set_target_properties(casc PROPERTIES POSITION_INDEPENDENT_CODE ON)
 # zlib должен быть собран и скопирован в bin раньше, чем CascLib.
 add_dependencies(casc zlib_ep zlib_runtime)
 
+# ---- распаковка через libdeflate ------------------------------------------
+# CascDecompress подменяется реализацией на libdeflate (CascDecompressDeflate.cpp).
+# Исходная функция переименовывается только в своём файле и остаётся запасной,
+# подмодуль не меняется.
+if(NOT TARGET libdeflate::libdeflate_shared)
+    message(FATAL_ERROR "CascLib: нет цели libdeflate (проверьте add_subdirectory(src/deps/build/libdeflate))")
+endif()
+set_source_files_properties(${CASCLIB_ROOT}/src/CascDecompress.cpp
+        TARGET_DIRECTORY casc
+        PROPERTIES COMPILE_DEFINITIONS CascDecompress=CascDecompressZlib)
+target_sources(casc PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/CascDecompressDeflate.cpp)
+target_include_directories(casc PRIVATE ${CASCLIB_ROOT}/src)
+# Сигнатура без PRIVATE, как в upstream: смешивать две формы CMake не разрешает.
+# BUILD_INTERFACE: у CascLib есть install(EXPORT), и без этой обёртки CMake
+# требует включить libdeflate_shared в тот же набор экспорта.
+target_link_libraries(casc $<BUILD_INTERFACE:libdeflate::libdeflate_shared>)
+
 # DllMain.c сам объявляет WIN32_LEAN_AND_MEAN, уже заданный для всего проекта
 # (C4005). Предупреждение отключено только для этого файла, подмодуль не меняется.
 if(MSVC)

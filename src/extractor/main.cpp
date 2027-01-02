@@ -915,6 +915,7 @@ int main()
     UC_LOG_PLAIN(LogCategory::Extractor, "  casclib             {}", CASCLIB_SUBMODULE_VERSION);
     UC_LOG_PLAIN(LogCategory::Extractor, "  cpp-httplib         {}", HTTPLIB_SUBMODULE_VERSION);
     UC_LOG_PLAIN(LogCategory::Extractor, "  fmt                 {}", FMT_SUBMODULE_VERSION);
+    UC_LOG_PLAIN(LogCategory::Extractor, "  libdeflate          {}", LIBDEFLATE_SUBMODULE_VERSION);
     UC_LOG_PLAIN(LogCategory::Extractor, "  mimalloc            {}", MIMALLOC_SUBMODULE_VERSION);
     UC_LOG_PLAIN(LogCategory::Extractor, "  oneTBB              {}", ONETBB_SUBMODULE_VERSION);
     UC_LOG_PLAIN(LogCategory::Extractor, "  zlib                {}", ZLIB_SUBMODULE_VERSION);

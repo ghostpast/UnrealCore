@@ -131,6 +131,9 @@ uc_read_version(FREETDS_SUBMODULE_VERSION "${_deps_dir}/freetds/configure.ac"
 uc_read_version(ZLIB_SUBMODULE_VERSION "${_deps_dir}/zlib/zlib.h"
         "#define ZLIB_VERSION +\"([^\"]+)\"")
 
+uc_read_version(LIBDEFLATE_SUBMODULE_VERSION "${_deps_dir}/libdeflate/libdeflate.h"
+        "#define LIBDEFLATE_VERSION_STRING[ \t]+\"([^\"]+)\"")
+
 # Git-переменные REVISION_* заданы в корневом CMakeLists.txt.
 configure_file(
         ${CMAKE_CURRENT_SOURCE_DIR}/revision/revision.h.in
