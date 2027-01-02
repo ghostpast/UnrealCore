@@ -26,3 +26,6 @@
 [submodule "src/deps/mimalloc"]
 	path = src/deps/mimalloc
 	url = https://github.com/microsoft/mimalloc.git
+[submodule "src/deps/onetbb"]
+	path = src/deps/onetbb
+	url = https://github.com/uxlfoundation/oneTBB.git
