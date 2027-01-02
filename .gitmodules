@@ -23,3 +23,6 @@
 [submodule "src/deps/cpp-httplib"]
 	path = src/deps/cpp-httplib
 	url = https://github.com/yhirose/cpp-httplib.git
+[submodule "src/deps/mimalloc"]
+	path = src/deps/mimalloc
+	url = https://github.com/microsoft/mimalloc.git
