@@ -3,7 +3,8 @@
 * Условия использования указаны в файле LICENSE.md в корне проекта.
 */
 
-// Распаковывает локальное хранилище CASC из папки-источника в папку-приемник.
+// Распаковывает локальные хранилища CASC из папок-источников в папки-приемники:
+// сначала версию Forever, затем Retail.
 // Коды возврата: 0 — успех, 1 — распаковка не выполнена или прервана,
 // 2 — часть файлов извлечь не удалось.
 
@@ -26,6 +27,7 @@
 #include <filesystem>
 #include <fstream>
 #include <initializer_list>
+#include <iterator>
 #include <map>
 #include <memory>
 #include <string>
@@ -319,6 +321,22 @@ namespace
         std::string example;  // имя одного из таких файлов
     };
 
+    // Что получилось у одного клиента; выводится в итогах после всех распаковок.
+    struct ClientReport
+    {
+        bool started = false;  // дошло до извлечения файлов, счётчики имеют смысл
+        Statistics statistics;
+        std::map<std::string, UnknownSignature> unknownSignatures;
+    };
+
+    // Общие для всех клиентов файлы, подготовленные до распаковок.
+    // Пустая строка, если файла нет.
+    struct SharedFiles
+    {
+        std::string listfile;  // список имён
+        std::string keys;      // ключи расшифровки
+    };
+
     // Запись перечисления хранилища, проходящая через конвейер распаковки.
     struct Job
     {
@@ -433,26 +451,44 @@ namespace
         return false;
     }
 
-    // Добавляет ключи расшифровки к встроенным в CascLib. Без них распаковка
-    // продолжается: зашифрованные файлы будут посчитаны отдельно.
-    void ImportKeys(HANDLE storage, const std::string& url)
+    // Находит или скачивает список имён и ключи расшифровки. Возвращает false,
+    // если загрузка списка имён не удалась. Без ключей распаковка продолжается:
+    // зашифрованные файлы будут посчитаны отдельно.
+    bool PrepareSharedFiles(const UnrealCore::Config::ExtractorConfig& config, SharedFiles& files)
     {
-        const fs::path path = UnrealCore::Config::ExecutableDirectory() / KeyFileName;
+        // Список имён лежит рядом с exe. Без него CascLib молча продолжит работу,
+        // поэтому наличие файла проверяется заранее.
+        const fs::path listfilePath = UnrealCore::Config::ExecutableDirectory() / ListFileName;
+        if (!EnsureDownloaded(listfilePath, config.listfileUrl, "список имён"))
+            return false;
+
         std::error_code ec;
-        if (!EnsureDownloaded(path, url, "ключи расшифровки")
-            || !fs::is_regular_file(path, ec))
+        if (fs::is_regular_file(listfilePath, ec))
+        {
+            files.listfile = listfilePath.string();
+            UC_LOG_INFO(LogCategory::Extractor, "Список имён: {}", ToUtf8(listfilePath));
+        }
+        else
+        {
+            UC_LOG_WARN(LogCategory::Extractor,
+                        "Список имён не найден: {}. Вместо имён файлов будут числовые идентификаторы",
+                        ToUtf8(listfilePath));
+        }
+
+        const fs::path keyPath = UnrealCore::Config::ExecutableDirectory() / KeyFileName;
+        if (EnsureDownloaded(keyPath, config.keysUrl, "ключи расшифровки")
+            && fs::is_regular_file(keyPath, ec))
+        {
+            files.keys = keyPath.string();
+            UC_LOG_INFO(LogCategory::Extractor, "Ключи расшифровки: {}", ToUtf8(keyPath));
+        }
+        else
         {
             UC_LOG_WARN(LogCategory::Extractor,
                         "Ключи расшифровки не загружены, используются только встроенные в CascLib");
-            return;
         }
 
-        const std::string file = path.string();
-        if (CascImportKeysFromFile(storage, file.c_str()))
-            UC_LOG_INFO(LogCategory::Extractor, "Ключи расшифровки: {}", ToUtf8(path));
-        else
-            UC_LOG_WARN(LogCategory::Extractor, "Не удалось прочитать ключи из {} (код {})",
-                        ToUtf8(path), GetCascError());
+        return true;
     }
 
     // Число записей, которые выдаст перебор хранилища: нужно для процента готовности.
@@ -471,40 +507,22 @@ namespace
         return count;
     }
 
-    int Extract(const UnrealCore::Config::ExtractorConfig& config)
+    // Распаковывает хранилище одного клиента; productCode — код продукта в .build.info.
+    // Счётчики пишутся в report, в том числе при прерывании.
+    int Extract(std::string_view title, std::string_view productCode,
+                const UnrealCore::Config::ExtractorPaths& paths,
+                const SharedFiles& files, ClientReport& report)
     {
-        if (config.source.empty() || config.destination.empty())
-        {
-            UC_LOG_ERROR(LogCategory::Extractor,
-                         "В секции [extractor] должны быть заданы ключи source и destination");
-            return 1;
-        }
-
-        UC_LOG_INFO(LogCategory::Extractor, "Источник: {}", ToUtf8(config.source));
-        UC_LOG_INFO(LogCategory::Extractor, "Приемник: {}", ToUtf8(config.destination));
+        UC_LOG_INFO(LogCategory::Extractor, "Источник: {}", ToUtf8(paths.source));
+        UC_LOG_INFO(LogCategory::Extractor, "Приемник: {}", ToUtf8(paths.destination));
 
         // CascLib собрана в ANSI-варианте, поэтому путь передаётся через string().
-        const std::string source = config.source.string();
+        std::string source = paths.source.string();
 
-        // Список имён лежит рядом с exe. Без него CascLib молча продолжит работу,
-        // поэтому наличие файла проверяется заранее.
-        const fs::path listfilePath = UnrealCore::Config::ExecutableDirectory() / ListFileName;
-        std::string listfile;
-        if (!EnsureDownloaded(listfilePath, config.listfileUrl, "список имён"))
-            return 1;
-
-        std::error_code listfileError;
-        if (fs::is_regular_file(listfilePath, listfileError))
-        {
-            listfile = listfilePath.string();
-            UC_LOG_INFO(LogCategory::Extractor, "Список имён: {}", ToUtf8(listfilePath));
-        }
-        else
-        {
-            UC_LOG_WARN(LogCategory::Extractor,
-                        "Список имён не найден: {}. Вместо имён файлов будут числовые идентификаторы",
-                        ToUtf8(listfilePath));
-        }
+        // В одной установке лежат несколько продуктов, и без уточнения CascLib берёт
+        // первый из них. Код после «*», заданный в конфиге, имеет приоритет.
+        if (source.find('*') == std::string::npos)
+            source.append("*").append(productCode);
 
         HANDLE storageHandle = nullptr;
         if (!CascOpenStorage(source.c_str(), CASC_LOCALE_ALL, &storageHandle))
@@ -515,12 +533,24 @@ namespace
         }
         const std::unique_ptr<void, StorageCloser> storage(storageHandle);
 
-        ImportKeys(storage.get(), config.keysUrl);
+        CASC_STORAGE_PRODUCT product{};
+        if (CascGetStorageInfo(storage.get(), CascStorageProduct, &product, sizeof(product), nullptr))
+        {
+            UC_LOG_INFO(LogCategory::Extractor, "Клиент: {} (продукт {}, сборка {})",
+                        title, product.szCodeName, product.BuildNumber);
+        }
+
+        // Ключи из файла добавляются к встроенным в CascLib.
+        if (!files.keys.empty() && !CascImportKeysFromFile(storage.get(), files.keys.c_str()))
+        {
+            UC_LOG_WARN(LogCategory::Extractor, "Не удалось прочитать ключи из файла (код {})",
+                        GetCascError());
+        }
         if (stopRequested != 0)
             return 1;
 
         std::error_code ec;
-        fs::create_directories(config.destination, ec);
+        fs::create_directories(paths.destination, ec);
         if (ec)
         {
             UC_LOG_ERROR(LogCategory::Extractor, "Не удалось создать папку-приемник: {}", ec.message());
@@ -539,7 +569,7 @@ namespace
 
         CASC_FIND_DATA findData{};
         const HANDLE findHandle = CascFindFirstFile(
-            storage.get(), "*", &findData, listfile.empty() ? nullptr : listfile.c_str());
+            storage.get(), "*", &findData, files.listfile.empty() ? nullptr : files.listfile.c_str());
         if (findHandle == INVALID_HANDLE_VALUE)
         {
             UC_LOG_ERROR(LogCategory::Extractor, "Не удалось получить список файлов (код {})",
@@ -548,8 +578,9 @@ namespace
         }
         const std::unique_ptr<void, FindCloser> find(findHandle);
 
-        Statistics statistics;
-        std::map<std::string, UnknownSignature> unknownSignatures;
+        report.started = true;
+        Statistics& statistics = report.statistics;
+        std::map<std::string, UnknownSignature>& unknownSignatures = report.unknownSignatures;
 
         // Конвейер: перечисление (последовательно) -> распаковка и запись
         // (параллельно) -> переименование и учёт (последовательно, в порядке
@@ -607,7 +638,7 @@ namespace
                              openType | CASC_STRICT_DATA_CHECK, &fileHandle))
             {
                 const std::unique_ptr<void, FileCloser> file(fileHandle);
-                job.target = config.destination / job.relative;
+                job.target = paths.destination / job.relative;
                 // Разные имена могут давать один путь, поэтому временные файлы
                 // различаются номером.
                 job.temporary = job.target;
@@ -632,8 +663,8 @@ namespace
                 if (percent > reportedPercent)
                 {
                     reportedPercent = percent;
-                    UC_LOG_INFO(LogCategory::Extractor, "Готово: {}% (извлечено файлов: {})",
-                                percent, statistics.extracted);
+                    UC_LOG_INFO(LogCategory::Extractor, "{}: готово {}% (извлечено файлов: {})",
+                                title, percent, statistics.extracted);
                 }
             }
 
@@ -699,24 +730,11 @@ namespace
 
         // Ограничение числа файлов в работе, чтобы память и диск не перегружались.
         const auto threads = static_cast<std::size_t>(tbb::this_task_arena::max_concurrency());
-        UC_LOG_INFO(LogCategory::Extractor, "Потоков распаковки: {}", threads);
 
         tbb::parallel_pipeline(threads * 4,
             tbb::make_filter<void, Job>(tbb::filter_mode::serial_in_order, enumerate)
             & tbb::make_filter<Job, Job>(tbb::filter_mode::parallel, copy)
             & tbb::make_filter<Job, void>(tbb::filter_mode::serial_in_order, finish));
-
-        UC_LOG_INFO(LogCategory::Extractor,
-                    "Извлечено: {}, отсутствует локально: {}, зашифровано: {}, ошибок: {}",
-                    statistics.extracted, statistics.missing, statistics.encrypted,
-                    statistics.failed);
-
-        for (const auto& [signature, entry] : unknownSignatures)
-        {
-            UC_LOG_INFO(LogCategory::Extractor,
-                        "Формат не распознан (.dat): начало {}, файлов {}, пример '{}'",
-                        signature, entry.count, entry.example);
-        }
 
         if (stopRequested != 0)
         {
@@ -725,6 +743,143 @@ namespace
         }
 
         return statistics.failed == 0 ? 0 : 2;
+    }
+
+    // Итог по одному клиенту: состояние, счётчики и нераспознанные форматы.
+    void LogReport(std::string_view title, std::string_view state, const ClientReport& report)
+    {
+        if (!report.started)
+        {
+            UC_LOG_INFO(LogCategory::Extractor, "{}: {}", title, state);
+            return;
+        }
+
+        const Statistics& statistics = report.statistics;
+        UC_LOG_INFO(LogCategory::Extractor,
+                    "{}: {}. Извлечено: {}, отсутствует локально: {}, зашифровано: {}, ошибок: {}",
+                    title, state, statistics.extracted, statistics.missing,
+                    statistics.encrypted, statistics.failed);
+
+        for (const auto& [signature, entry] : report.unknownSignatures)
+        {
+            UC_LOG_INFO(LogCategory::Extractor,
+                        "  формат не распознан (.dat): начало {}, файлов {}, пример '{}'",
+                        signature, entry.count, entry.example);
+        }
+    }
+
+    // Распаковывает по очереди Forever и Retail. Версия с двумя пустыми ключами
+    // пропускается; неудача одной версии не отменяет распаковку другой.
+    // Код возврата общий: 1 важнее 2, 2 важнее 0.
+    int ExtractAll(const UnrealCore::Config::ExtractorConfig& config)
+    {
+        struct Product
+        {
+            std::string_view title;
+            std::string_view code;  // код продукта в .build.info
+            std::string_view keys;  // имена ключей для сообщений
+            const UnrealCore::Config::ExtractorPaths& paths;
+        };
+
+        const Product products[] = {
+            {"Forever", "wowf", "forever_source и forever_destination", config.forever},
+            {"Retail", "wow", "retail_source и retail_destination", config.retail},
+        };
+
+        struct Result
+        {
+            std::string_view state = "не запускался";
+            ClientReport report;
+        };
+
+        Result results[std::size(products)];
+        // Общая подготовка нужна, только если есть что распаковывать.
+        SharedFiles files;
+        const bool anyReady = std::any_of(std::begin(products), std::end(products), [](const Product& product)
+        {
+            return !product.paths.source.empty() && !product.paths.destination.empty();
+        });
+        if (anyReady)
+        {
+            UC_LOG_INFO(LogCategory::Extractor, "Потоков распаковки: {}",
+                        tbb::this_task_arena::max_concurrency());
+            if (!PrepareSharedFiles(config, files) || stopRequested != 0)
+                return 1;
+        }
+
+        bool configured = false;
+        bool aborted = false;
+        bool incomplete = false;
+        for (std::size_t index = 0; index < std::size(products) && stopRequested == 0; ++index)
+        {
+            const Product& product = products[index];
+            Result& result = results[index];
+
+            if (product.paths.source.empty() && product.paths.destination.empty())
+            {
+                result.state = "пропущен, папки не заданы";
+                continue;
+            }
+            configured = true;
+
+            if (product.paths.source.empty() || product.paths.destination.empty())
+            {
+                UC_LOG_ERROR(LogCategory::Extractor,
+                             "{}: в секции [extractor] должны быть заданы оба ключа: {}",
+                             product.title, product.keys);
+                result.state = "не распакован";
+                aborted = true;
+                continue;
+            }
+
+            UC_LOG_PLAIN(LogCategory::Extractor, "");
+            UC_LOG_INFO(LogCategory::Extractor, "===== Распаковка клиента {} =====", product.title);
+            int code = 1;
+            try
+            {
+                code = Extract(product.title, product.code, product.paths, files, result.report);
+            }
+            catch (const std::exception& exception)
+            {
+                UC_LOG_ERROR(LogCategory::Extractor, "Распаковка клиента {} прервана: {}",
+                             product.title, exception.what());
+            }
+
+            aborted = aborted || code == 1;
+            incomplete = incomplete || code == 2;
+
+            if (stopRequested != 0)
+                result.state = "прерван";
+            else if (code == 0)
+                result.state = "распакован";
+            else if (code == 2)
+                result.state = "распакован с ошибками";
+            else
+                result.state = "не распакован";
+        }
+
+        if (configured)
+        {
+            UC_LOG_PLAIN(LogCategory::Extractor, "");
+            UC_LOG_INFO(LogCategory::Extractor, "===== Итоги =====");
+            for (std::size_t index = 0; index < std::size(products); ++index)
+                LogReport(products[index].title, results[index].state, results[index].report);
+        }
+
+        if (stopRequested != 0)
+            return 1;
+
+        if (!configured)
+        {
+            UC_LOG_ERROR(LogCategory::Extractor,
+                         "В секции [extractor] не заданы папки ни для Forever, ни для Retail");
+            return 1;
+        }
+
+        if (aborted)
+            return 1;
+
+        return incomplete ? 2 : 0;
     }
 }
 
@@ -773,7 +928,7 @@ int main()
     int exitCode = 1;
     try
     {
-        exitCode = Extract(configResult.extractor);
+        exitCode = ExtractAll(configResult.extractor);
     }
     catch (const std::exception& exception)
     {

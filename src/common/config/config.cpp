@@ -87,7 +87,6 @@ namespace UnrealCore::Config
             KeywordHash("crl_file"),
             KeywordHash("database"),
             KeywordHash("database.ssl"),
-            KeywordHash("destination"),
             KeywordHash("dev"),
             KeywordHash("directory"),
             KeywordHash("disable"),
@@ -95,6 +94,8 @@ namespace UnrealCore::Config
             KeywordHash("extractor"),
             KeywordHash("false"),
             KeywordHash("file"),
+            KeywordHash("forever_destination"),
+            KeywordHash("forever_source"),
             KeywordHash("general"),
             KeywordHash("host"),
             KeywordHash("key_file"),
@@ -118,9 +119,10 @@ namespace UnrealCore::Config
             KeywordHash("prefer"),
             KeywordHash("prod"),
             KeywordHash("require"),
+            KeywordHash("retail_destination"),
+            KeywordHash("retail_source"),
             KeywordHash("server"),
             KeywordHash("show_level"),
-            KeywordHash("source"),
             KeywordHash("source_location"),
             KeywordHash("stderr_for_errors"),
             KeywordHash("thread_id"),
@@ -468,11 +470,17 @@ namespace UnrealCore::Config
                 const std::u8string path(value.begin(), value.end());
                 switch (KeywordHash(key))
                 {
-                case KeywordHash("source"):
-                    result.extractor.source = std::filesystem::path(path);
+                case KeywordHash("forever_source"):
+                    result.extractor.forever.source = std::filesystem::path(path);
                     break;
-                case KeywordHash("destination"):
-                    result.extractor.destination = std::filesystem::path(path);
+                case KeywordHash("forever_destination"):
+                    result.extractor.forever.destination = std::filesystem::path(path);
+                    break;
+                case KeywordHash("retail_source"):
+                    result.extractor.retail.source = std::filesystem::path(path);
+                    break;
+                case KeywordHash("retail_destination"):
+                    result.extractor.retail.destination = std::filesystem::path(path);
                     break;
                 case KeywordHash("keys_url"):
                     result.extractor.keysUrl = std::string(value);
@@ -774,7 +782,9 @@ namespace UnrealCore::Config
         }
 
         // Относительные пути [extractor] отсчитываются так же, как file.directory.
-        for (std::filesystem::path* path : {&result.extractor.source, &result.extractor.destination})
+        for (std::filesystem::path* path :
+             {&result.extractor.forever.source, &result.extractor.forever.destination,
+              &result.extractor.retail.source, &result.extractor.retail.destination})
         {
             if (!path->empty() && path->is_relative())
             {

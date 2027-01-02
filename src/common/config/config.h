@@ -22,12 +22,19 @@ namespace UnrealCore::Config
         Prod   // отсутствие выбранного типа СУБД — ошибка запуска
     };
 
+    // Пара папок распаковки одной версии игры.
+    struct ExtractorPaths
+    {
+        std::filesystem::path source;       // папка с хранилищем CASC
+        std::filesystem::path destination;  // папка для распакованных файлов
+    };
+
     // Параметры распаковки CASC (секция [extractor], см. extractor.conf).
     // Относительные пути отсчитываются от каталога файла конфигурации.
     struct ExtractorConfig
     {
-        std::filesystem::path source;       // ключ source: папка с хранилищем CASC
-        std::filesystem::path destination;  // ключ destination: папка для распакованных файлов
+        ExtractorPaths forever;  // ключи forever_source и forever_destination
+        ExtractorPaths retail;   // ключи retail_source и retail_destination
         // Ключ keys_url: откуда скачать ключи расшифровки, если их нет рядом с exe.
         // Пустое значение отключает загрузку.
         std::string keysUrl =
